@@ -1,0 +1,8 @@
+[package]
+name = "aq-providers"
+description = "Codex app-server JSON-RPC client and agy runner (SPEC §3, ADR 0002)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+

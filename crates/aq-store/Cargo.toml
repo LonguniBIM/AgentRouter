@@ -1,0 +1,8 @@
+[package]
+name = "aq-store"
+description = "Settings, account catalog, snapshot cache, history and action log (SPEC §6)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+

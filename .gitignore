@@ -1,0 +1,6 @@
+/target/
+/spike/
+*.png
+!docs/**/*.png
+!Weekly-4-*.png
+.env
