@@ -1,9 +1,10 @@
-# AI Quota 5.4 — Progress
+# AI Quota 5.5 — Progress
 
-This file tracks progress against the approved **PLAN 5.4** (`docs/review/PLAN-AI-Quota-5.4-candidate.md`, SHA-256 `90D88103…1F5D`) and **SPEC 5.4** (`D74A91C4…5897`). Approved amendments, all on 2026-12-23:
+This file tracks progress against the approved **PLAN 5.5** (`docs/review/PLAN-AI-Quota-5.5-candidate.md`, SHA-256 `1CD676EA…38FE`) and **SPEC 5.5** (`C50B0BCF…627E`). Approved amendments, all on 2026-12-23:
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
 - A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
+- A4, decisions D13–D22 from M4: `docs/review/AMD-20261223-14-A4-Approval.md`.
 
 PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
@@ -26,7 +27,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - C11: agy 1.6.2 keeps its token in Windows Credential Manager, so `USERPROFILE` does not isolate the login. Owner decision **D6**: Antigravity is single-account, read-only, monitoring the machine's default login. It took effect through amendment A1 (SPEC/PLAN 5.2, ADR 0007). See `docs/review/evidence/C11-agy-profile-isolation.md`. **Superseded by A2:** with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`, `agy` 1.6.3 isolates logins (C12, V10 PASS). Multi-account is allowed on isolation-verified versions; on every other version A1's single-account behaviour applies.
   - The Owner accepted SPEC interpretations Q9–Q11 as proposed. Q9 covers the `agy` `"disabled": true` bucket; **D7** tightens it so a disabled bucket is never idle. See `docs/review/evidence/M2-owner-decisions.md`.
   - Deferred: fake-codex reset outcomes (M7); the model list and wake recording (M6b); the GUI part of T14 (M4); V9.
-- [x] **M3 · Store** — exit criteria met (2026-12-23). Not committed yet.
+- [x] **M3 · Store** — exit criteria met (2026-12-23). Commit `9f7e007`.
   - On temporary data roots, these pass: T22, T29 (store part), T43, T48, T51 and T53 (store parts). They include the binding T51 (a8) and (a12)–(a15), interrupted staging and promotion, evidence retention, and fail-closed admissions on any recovery failure.
   - `scripts/check.ps1` exits 0, with 135 tests passing; the M1 and M2 tests stay green. The full table is in `docs/review/evidence/M3-store-report.md`.
   - Owner decisions **D8**–**D12** (2026-12-23) resolve Q7, Q14, Q15, Q16 and Q20, and are implemented:
@@ -38,7 +39,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
 
     See `docs/review/evidence/M3-owner-decisions.md`.
   - D8–D11 departed from the SPEC 5.3 text, and D12 narrowed it. Amendment **A3** carries them; the Owner approved it on 2026-12-23, so SPEC/PLAN 5.4 are authoritative.
-  - Following A3, `aq-core` was updated: `Coordinator::hide` no longer increments the revision, a late result for a hidden unit is `Applied::DiscardedHidden`, and there is a new test `t38a_a3_hide_does_not_discard_other_units_reads`. Not committed yet.
+  - Following A3, `aq-core` was updated: `Coordinator::hide` no longer increments the revision, a late result for a hidden unit is `Applied::DiscardedHidden`, and there is a new test `t38a_a3_hide_does_not_discard_other_units_reads`. Commit `d3bf466`.
   - Q12, Q13, Q17–Q19, Q21 and Q22 keep the implemented interpretation.
   - Deferred:
     - `aq activate` and the GUI blocked-mode, recovery and R6 chooser screens (M4);
@@ -46,17 +47,21 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - the wake and reset flows on the store primitives (M6b, M7);
     - start-up deletion of unpromoted generations and profile ACLs (M5);
     - end-to-end T48, T51 and T53 on the release build, and T24 (M8).
-- [ ] **M4 · GUI + CLI** — M4b covers:
-  - Antigravity Register on isolation-verified versions;
-  - the `agy` runner's two run kinds and the identity bracket;
-  - `aq-capture --profile`, which must set the variable and refuse unverified versions;
-  - T54 and T55.
-
-  Before M4b, add V1 fixtures for `agy` 1.6.3, and the attempt statuses `isolation_unverified` and `identity_changed`; these add to the golden files without changing existing entries.
+- [x] **M4 · GUI + CLI** — exit criteria met on fakes (2026-12-24).
+  - These pass: T06b, T07–T10, T13c, T14, T19, T30a–c, T38b, T50b, and T45b (between processes, accepted by D19). The full table is in `docs/review/evidence/M4-gui-cli-report.md`.
+  - **V9 is PASS**, with committed private memory in place of the working set (D22). See `docs/review/evidence/V9-result.md`.
+  - Also done: `aq activate` (exit codes 8 and 9), the blocked-mode, recovery and R6 screens, and quiesce through a named event.
+  - **V2 is PASS**, including a real Telex keyboard and Windows at 100, 125 and 150%, done by the Owner on 2026-12-24. See `docs/review/evidence/V2-result.md`.
+- [x] **M4b · Inventory** — exit criteria met (2026-12-23).
+  - T15, T44, T54 and T55 pass, and there are screenshots of both tabs at three widths and at 100/125/150% (`docs/review/evidence/M4-screens/`).
+  - V1 fixtures for `agy` 1.6.3 exist in both shapes: one profile run, one default-login run. The matrix entry is `readVerified`.
+  - The attempt statuses `isolation_unverified` and `identity_changed` are in a new golden file. The existing golden files are unchanged.
+  - `aq-capture agy --profile` sets the isolation variable and refuses versions that are not isolation-verified.
+  - SPEC questions Q23–Q32 were answered by the Owner as D13–D22 (`docs/review/evidence/M4-owner-decisions.md`). Amendment **A4** carries them; the Owner approved it on 2026-12-23, so SPEC/PLAN 5.5 are authoritative.
 - [ ] **M5 · Accounts** — Codex, plus Antigravity Add/Re-login with the isolation protocol (A2). T56 is part of its exit, and one Owner-run Antigravity Add is recorded.
 - [ ] **M6a · Shim**
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.
-- [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build.
+- [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
 
 **Gate V10** (Antigravity login isolation) is Owner-run, per new `agy` version, with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`. `agy` 1.6.3 is PASS (`docs/review/evidence/V10-result.md`); `agy` 1.6.2 is not tested. After `agy` updates itself, profiles stay unread until V10 passes on the new version.

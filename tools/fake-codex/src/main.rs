@@ -8,8 +8,12 @@
 //! - `faults`: method → `{"kind": "hang" | "malformed" | "truncate" | "exit" | "error", ...}`;
 //!   `{"sequence": [...]}` varies by invocation (`null` = no fault).
 //! - `latency`: `{"dist": "fixed", "ms"}` or `{"dist": "lognormal", "p50Ms", "p95Ms", "seed"}`.
+//!   `latencyOn`: the one method that is delayed (default: every call).
 //! - `notifications`: sent after `initialize` (unknown ones included).
 //! - `spawnChild`: start a sleeping grandchild (for Job Object tests).
+//! - `login` (interactive, for Add): follows `<exe>.login.json` next to the binary:
+//!   `{ms, exit, stderr, scenario}`; `scenario` becomes this `CODEX_HOME`'s `fake-codex.json`, and
+//!   an empty `auth.json` is created.
 //!
 //! Every start and call is logged to `$CODEX_HOME/fake-codex.log`; the invocation counter lives in
 //! `$CODEX_HOME/fake-codex.count`. Unscripted methods (including
@@ -58,6 +62,7 @@ fn main() {
             println!("{}", version_line(&scenario, "codex-cli 0.179.0"));
         }
         Some("app-server") => app_server(dir, &scenario),
+        Some("login") => login(home.as_deref()),
         Some("__sleep") => hang(),
         other => {
             log(dir, LOG, json!({ "event": "unsupported", "args": args }));
@@ -65,6 +70,24 @@ fn main() {
             std::process::exit(2);
         }
     }
+}
+
+fn login(home: Option<&std::path::Path>) {
+    let script: Value = std::env::current_exe()
+        .ok()
+        .and_then(|e| std::fs::read_to_string(e.with_extension("login.json")).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    let ms = script.get("ms").and_then(Value::as_u64).unwrap_or(0);
+    std::thread::sleep(std::time::Duration::from_millis(ms));
+    if let Some(e) = script.get("stderr").and_then(Value::as_str) {
+        eprintln!("{e}");
+    }
+    if let (Some(s), Some(h)) = (script.get("scenario"), home) {
+        let _ = std::fs::write(h.join("fake-codex.json"), s.to_string());
+        let _ = std::fs::write(h.join("auth.json"), "{}");
+    }
+    std::process::exit(script.get("exit").and_then(Value::as_i64).unwrap_or(0) as i32);
 }
 
 fn app_server(dir: Option<&std::path::Path>, scenario: &Value) {
@@ -104,7 +127,11 @@ fn app_server(dir: Option<&std::path::Path>, scenario: &Value) {
             LOG,
             json!({ "event": "call", "method": method, "params": msg.get("params") }),
         );
-        std::thread::sleep(latency(scenario.get("latency"), invocation, calls));
+        // `latencyOn` names the one call that carries the latency of the whole read.
+        let on = scenario.get("latencyOn").and_then(Value::as_str);
+        if on.is_none_or(|m| m == method) {
+            std::thread::sleep(latency(scenario.get("latency"), invocation, calls));
+        }
         let fault = scenario
             .get("faults")
             .and_then(|f| f.get(&method))

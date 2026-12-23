@@ -5,6 +5,7 @@
 mod common;
 use aq_core::freshness::AttemptStatus;
 use aq_core::model::FieldState;
+use aq_providers::agy::AgyTarget;
 use aq_providers::capabilities::{Cli, Matrix};
 use aq_providers::codex::{READ_ONLY_METHODS, Session};
 use aq_providers::job::Job;
@@ -37,7 +38,10 @@ fn agy_status(
         .as_str()
         .map_or_else(|| fakes().agy.clone(), |v| fake_copy(&fakes().agy, v));
     let prof = agy_profile("faults-agy", &scenario);
-    rt.block_on(ad.agy.read(&bin, &prof, &Cancel::new()))
+    rt.block_on(
+        ad.agy
+            .read(&AgyTarget::default_login(&bin, &prof), &Cancel::new()),
+    )
 }
 
 #[test]

@@ -119,6 +119,21 @@ impl Job {
     }
 }
 
+/// Puts this whole process in its own kill-on-close job, for its lifetime. Called first in `main`.
+///
+/// [`Job::spawn`] assigns a child just after creating it. A process killed between the two would
+/// leave that child behind, suspended and in no job. A child of a process that is itself in a job
+/// starts inside that job, so with this there is no such moment: when this process ends for any
+/// reason, the last handle closes and Windows ends the child too.
+pub fn contain_process() -> io::Result<()> {
+    let job = Job::new()?;
+    // SAFETY: the pseudo-handle of the current process is always valid.
+    job.assign(unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() })?;
+    // Closing the handle would end this process. Only its exit may do that.
+    std::mem::forget(job);
+    Ok(())
+}
+
 impl Job {
     /// Runs `cmd` (stdout piped) in the job and returns its stdout and exit code. Completion is
     /// the child's **exit**, not end-of-file: a descendant that inherited the pipe cannot hold the

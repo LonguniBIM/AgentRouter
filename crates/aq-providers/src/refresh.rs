@@ -6,14 +6,13 @@
 //! concurrent requests for groups of one profile share one `agy` read. A cancelled read is never
 //! published; on cancellation every running child is killed.
 
-use crate::agy::{AgyObservation, AgyReader, AgyTarget};
+use crate::agy::{AgyObservation, AgyReader, AgyRun, AgyTarget};
 use crate::codex::{CodexObservation, CodexReader, CodexTarget};
 use crate::{Cancel, ReadError};
 use aq_core::coordinator::{Applied, Coordinator, ReadOutcome, ReadRequest};
 use aq_core::freshness::{AttemptStatus, BinaryId};
 use aq_core::model::Epoch;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use tokio::task::JoinSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +58,7 @@ type TaskOut = (TaskKey, Result<(Observation, BinaryId), ReadError>);
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum TaskKey {
     Codex(u64),
-    AgyProfile(PathBuf),
+    AgyProfile(AgyRun),
 }
 
 /// Runs `initial` and every follow-up read the coordinator starts, until none is in flight.
@@ -74,7 +73,7 @@ pub async fn drive(
     let mut report = RefreshReport::default();
     let mut tasks: JoinSet<TaskOut> = JoinSet::new();
     // Requests waiting for a shared `agy` read of one profile: (token, unit, group).
-    let mut agy_waiters: HashMap<PathBuf, Vec<(u64, String, String)>> = HashMap::new();
+    let mut agy_waiters: HashMap<AgyRun, Vec<(u64, String, String)>> = HashMap::new();
     let mut codex_units: HashMap<u64, String> = HashMap::new();
     let mut pending = initial;
 
@@ -109,15 +108,15 @@ pub async fn drive(
                     });
                 }
                 Some(Target::Agy { target, group }) => {
-                    let waiters = agy_waiters.entry(target.profile.clone()).or_default();
+                    let waiters = agy_waiters.entry(target.run.clone()).or_default();
                     let start = waiters.is_empty();
                     waiters.push((req.token, req.unit.clone(), group.clone()));
                     if start {
                         let (reader, t, c) = (adapters.agy.clone(), target.clone(), cancel.clone());
                         tasks.spawn(async move {
-                            let r = reader.read(&t.binary, &t.profile, &c).await;
+                            let r = reader.read(&t, &c).await;
                             (
-                                TaskKey::AgyProfile(t.profile.clone()),
+                                TaskKey::AgyProfile(t.run.clone()),
                                 r.map(|r| (Observation::Agy(r.observation), r.binary_id)),
                             )
                         });

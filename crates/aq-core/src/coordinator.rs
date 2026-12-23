@@ -132,6 +132,23 @@ impl Coordinator {
         }
     }
 
+    /// A structural catalog change (§6.2 revision guard): an account was added or removed. Reads in
+    /// flight carry the old revision, so their results are discarded and the units re-queued.
+    pub fn set_revision(&mut self, revision: u64) {
+        self.revision = revision;
+    }
+
+    /// Restore a hidden unit; the caller requests its read.
+    pub fn unhide(&mut self, unit: &str) {
+        if let Some(s) = self.slots.get_mut(unit) {
+            s.hidden = false;
+        }
+    }
+
+    pub fn any_in_flight(&self) -> bool {
+        !self.queue.is_empty() || self.slots.values().any(|s| s.in_flight.is_some())
+    }
+
     /// Hide: a display change, so the revision does not change (SPEC 5.4 §5 item 5 and §6.2,
     /// A3 D8). A hidden unit is never read again; a read in flight is discarded on return.
     pub fn hide(&mut self, unit: &str) {

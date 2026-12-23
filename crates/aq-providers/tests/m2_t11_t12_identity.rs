@@ -186,9 +186,12 @@ fn t12_default_antigravity_login_equal_to_managed_profile_gives_one_primary_card
     );
 
     let read = |p: &std::path::Path| {
-        rt.block_on(ad.agy.read(&f.agy, p, &Cancel::new()))
-            .expect("agy read")
-            .observation
+        rt.block_on(
+            ad.agy
+                .read(&AgyTarget::default_login(&f.agy, p), &Cancel::new()),
+        )
+        .expect("agy read")
+        .observation
     };
     let d = read(&default_profile).profile_read("Desktop", None);
     let m = read(&managed).profile_read("ag1", Some(100));
@@ -214,8 +217,5 @@ fn t12_default_antigravity_login_equal_to_managed_profile_gives_one_primary_card
     assert!(board.iter().any(|c| c.desktop && !c.primary));
 
     // Sanity: the target struct is what the refresh driver uses.
-    let _ = AgyTarget {
-        binary: f.agy.clone(),
-        profile: managed,
-    };
+    let _ = AgyTarget::default_login(&f.agy, managed);
 }

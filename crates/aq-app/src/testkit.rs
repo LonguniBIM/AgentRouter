@@ -1,0 +1,550 @@
+//! Test-only: a temporary data root, copies of the fake CLIs, and the fixture accounts of PLAN §4.
+//! Nothing here touches `%LOCALAPPDATA%\AI-Quota`, `~/.codex` or the real `USERPROFILE`. Every
+//! account is invented (`example.invalid`).
+
+use crate::config::Config;
+use crate::model::Info;
+use crate::runtime::now_epoch;
+use aq_core::freshness::{BinaryId, UnitValues};
+use aq_core::model::{ResetCredits, Restrictions, Window};
+use aq_core::validity::agy_key;
+use aq_providers::capabilities::Matrix;
+use aq_store::lock::WriterLock;
+use aq_store::settings::Settings;
+use aq_store::store::NewAccount;
+use aq_store::unit_state::Attempt;
+use aq_store::{BUILD_SCHEMA, DataRoot, OpenOutcome, Store};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+pub const CODEX_OK: &str = "codex-cli 0.179.0";
+pub const AGY_ISOLATED: &str = "1.6.3";
+pub const AGY_SHARED: &str = "1.6.2";
+pub const GEMINI: &str = "Gemini Models";
+pub const CLAUDE: &str = "Claude and GPT models";
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Builds the fakes once per test process; returns the folder with the binaries.
+fn fakes() -> &'static PathBuf {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let status = std::process::Command::new(cargo)
+            .args(["build", "-q", "-p", "fake-codex", "-p", "fake-agy"])
+            .current_dir(workspace_root())
+            .status()
+            .expect("cargo build of the fakes");
+        assert!(status.success(), "building the fakes failed");
+        std::env::var_os("CARGO_TARGET_DIR")
+            .map_or_else(|| workspace_root().join("target"), PathBuf::from)
+            .join("debug")
+    })
+}
+
+pub struct Lab {
+    _tmp: tempfile::TempDir,
+    pub dir: PathBuf,
+    pub cfg: Config,
+}
+
+impl Default for Lab {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Lab {
+    /// Fakes at supported, isolation-verified versions; both default logins empty.
+    pub fn new() -> Lab {
+        let tmp = tempfile::Builder::new()
+            .prefix("aq-m4-")
+            .tempdir()
+            .expect("temp dir");
+        let dir = tmp.path().to_path_buf();
+        for d in ["bin", "home", "codex-home"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        let codex = dir.join("bin").join("codex.exe");
+        let agy = dir.join("bin").join("agy.exe");
+        std::fs::copy(fakes().join("fake-codex.exe"), &codex).unwrap();
+        std::fs::copy(fakes().join("fake-agy.exe"), &agy).unwrap();
+        let cfg = Config {
+            root: DataRoot::new(dir.join("AI-Quota")).unwrap(),
+            codex: Some(codex),
+            agy: Some(agy.clone()),
+            codex_home: dir.join("codex-home"),
+            user_home: dir.join("home"),
+            matrix: Arc::new(Matrix::builtin()),
+            codex_timeout: Duration::from_secs(15),
+            agy_timeout: Duration::from_secs(20),
+            login_timeout: Duration::from_secs(20),
+        };
+        std::fs::write(
+            agy.with_extension("default-store"),
+            cfg.user_home.to_string_lossy().as_bytes(),
+        )
+        .unwrap();
+        let lab = Lab {
+            _tmp: tmp,
+            dir,
+            cfg,
+        };
+        lab.codex_version(CODEX_OK);
+        lab.agy_version(AGY_ISOLATED);
+        lab.write(&lab.cfg.codex_home, "fake-codex.json", &signed_out_codex());
+        lab.write(
+            &lab.cfg.user_home,
+            "fake-agy.json",
+            &json!({ "email": null }),
+        );
+        lab
+    }
+
+    pub fn write(&self, dir: &Path, name: &str, v: &Value) {
+        assert!(dir.starts_with(&self.dir), "test writes stay in the lab");
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(name), v.to_string()).unwrap();
+    }
+
+    fn set_version(&self, exe: &Path, line: &str) {
+        std::fs::write(exe.with_extension("version"), line).unwrap();
+        // Versions are cached per binary id (path, size, mtime): an update changes the mtime.
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let t = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + n * 60);
+        std::fs::File::options()
+            .write(true)
+            .open(exe)
+            .and_then(|f| f.set_modified(t))
+            .unwrap();
+    }
+    pub fn codex_version(&self, line: &str) {
+        self.set_version(self.cfg.codex.as_ref().unwrap(), line);
+    }
+    pub fn agy_version(&self, line: &str) {
+        self.set_version(self.cfg.agy.as_ref().unwrap(), line);
+    }
+
+    /// What an interactive login does: `<exe>.login.json`.
+    pub fn login_script(&self, exe: &Path, v: &Value) {
+        std::fs::write(exe.with_extension("login.json"), v.to_string()).unwrap();
+    }
+
+    /// The writer, for seeding.
+    pub fn writer(&self) -> (WriterLock, Store) {
+        let w = WriterLock::try_acquire(&self.cfg.root, now_epoch()).expect("writer lock");
+        match Store::open_writer(&self.cfg.root, &w, BUILD_SCHEMA, now_epoch()).unwrap() {
+            OpenOutcome::Opened(s) => (w, s),
+            o => panic!("unexpected {o:?}"),
+        }
+    }
+
+    pub fn save_settings(&self, f: impl FnOnce(&mut Settings)) {
+        let mut s = Settings::load(&self.cfg.root).unwrap().settings();
+        f(&mut s);
+        s.save(&self.cfg.root).unwrap();
+    }
+
+    /// A managed Codex account whose `g1` answers with `scenario`.
+    pub fn managed_codex(
+        &self,
+        store: &Store,
+        id: &str,
+        label: &str,
+        identity: &str,
+        scenario: &Value,
+    ) -> PathBuf {
+        let home = self
+            .cfg
+            .root
+            .managed_generation_dir("codex", id, 1)
+            .unwrap();
+        self.write(&home, "fake-codex.json", scenario);
+        self.write(&home, "auth.json", &json!({}));
+        store
+            .add_account(
+                &account("codex", id, label, identity, None, &[""]),
+                now_epoch(),
+            )
+            .unwrap();
+        home
+    }
+
+    /// An external Codex folder outside the data root.
+    pub fn codex_folder(&self, name: &str, scenario: &Value) -> PathBuf {
+        let home = self.dir.join("ext").join(name);
+        self.write(&home, "fake-codex.json", scenario);
+        self.write(&home, "auth.json", &json!({}));
+        home
+    }
+
+    /// An `agy` user folder outside the data root, signed in under the isolation variable.
+    pub fn agy_folder(&self, name: &str, scenario: &Value) -> PathBuf {
+        let home = self.dir.join("ext").join(name);
+        self.write(&home, "fake-agy.json", scenario);
+        std::fs::create_dir_all(home.join(".gemini").join("antigravity-cli")).unwrap();
+        home
+    }
+
+    /// The variables that point `aq.exe` and `aq-gui.exe` at this lab.
+    pub fn env(&self) -> Vec<(&'static str, PathBuf)> {
+        vec![
+            ("AQ_DATA_ROOT", self.cfg.root.path().to_path_buf()),
+            ("AQ_CODEX_BIN", self.cfg.codex.clone().unwrap()),
+            ("AQ_AGY_BIN", self.cfg.agy.clone().unwrap()),
+            ("AQ_CODEX_HOME", self.cfg.codex_home.clone()),
+            ("AQ_USER_HOME", self.cfg.user_home.clone()),
+        ]
+    }
+
+    /// The PLAN §4 fixture: 14 Codex accounts and 8 Antigravity emails. Reads run on the fakes.
+    pub fn seed_dashboard(&self) {
+        let (_w, store) = self.writer();
+        for c in codex_fixture() {
+            match c.kind {
+                Kind::Managed => {
+                    self.managed_codex(&store, &c.id, &c.label, &c.identity(), &c.scenario());
+                }
+                Kind::External => {
+                    let home = self.codex_folder(&c.id, &c.scenario());
+                    let mut a = account("codex", &c.id, &c.label, &c.identity(), None, &[""]);
+                    a.external_path = Some(home.to_string_lossy().into_owned());
+                    store.add_account(&a, now_epoch()).unwrap();
+                }
+                Kind::Desktop => {
+                    self.write(&self.cfg.codex_home, "fake-codex.json", &c.scenario());
+                }
+            }
+            if c.hidden {
+                store.set_hidden(&c.id, true, now_epoch()).unwrap();
+            }
+        }
+        for a in agy_fixture() {
+            if a.default {
+                self.write(&self.cfg.user_home, "fake-agy.json", &a.scenario());
+            }
+            if a.n == 0 {
+                continue;
+            }
+            let id = format!("agy-ext{}", a.n);
+            let home = self.agy_folder(&id, &a.scenario());
+            let mut acc = account(
+                "antigravity",
+                &id,
+                &format!("Ext {}", a.n),
+                &agy_key(&a.email),
+                None,
+                &[GEMINI, CLAUDE],
+            );
+            acc.external_path = Some(home.to_string_lossy().into_owned());
+            store.add_account(&acc, now_epoch()).unwrap();
+        }
+    }
+}
+
+pub fn account(
+    provider: &str,
+    id: &str,
+    label: &str,
+    identity: &str,
+    external: Option<&Path>,
+    groups: &[&str],
+) -> NewAccount {
+    NewAccount {
+        id: id.into(),
+        provider: provider.into(),
+        stable_identity: identity.into(),
+        label: label.into(),
+        external_path: external.map(|p| p.to_string_lossy().into_owned()),
+        groups: groups.iter().map(|g| (*g).to_string()).collect(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Managed,
+    External,
+    Desktop,
+}
+
+/// One scripted Codex login.
+#[derive(Debug, Clone)]
+pub struct Cx {
+    pub id: String,
+    pub label: String,
+    pub kind: Kind,
+    pub n: u32,
+    pub email: Option<String>,
+    pub workspace: Option<String>,
+    pub plan: String,
+    /// Used percent and hours to the reset; `None` = window not reported.
+    pub five: Option<(f64, i64)>,
+    pub week: Option<(f64, i64)>,
+    pub credits: u32,
+    pub hidden: bool,
+    pub missing_account_id: bool,
+    pub auth_error: bool,
+}
+
+impl Cx {
+    pub fn new(n: u32, five: (f64, i64), week: (f64, i64)) -> Cx {
+        Cx {
+            id: format!("codex-acc{n}"),
+            label: format!("acc{n}"),
+            kind: Kind::Managed,
+            n,
+            email: Some(format!("member{n}@example.invalid")),
+            workspace: None,
+            plan: "team".into(),
+            five: Some(five),
+            week: Some(week),
+            credits: 0,
+            hidden: false,
+            missing_account_id: false,
+            auth_error: false,
+        }
+    }
+
+    pub fn identity(&self) -> String {
+        format!("codex:user-{:04}:acct-{:04}", self.n, self.n)
+    }
+
+    pub fn scenario(&self) -> Value {
+        if self.auth_error {
+            return signed_out_codex();
+        }
+        let window = |w: Option<(f64, i64)>, mins: i64| match w {
+            None => Value::Null,
+            Some((used, h)) => json!({
+                "usedPercent": used, "windowDurationMins": mins,
+                "resetsAt": format!("$now+{}", h * 3600 + 300),
+            }),
+        };
+        let mut routing = json!({
+            "chatgptAccountId": format!("acct-{:04}", self.n),
+            "backendOrigin": "https://chatgpt.com", "accountRoutingOverride": "NO_CONSTRAINT",
+        });
+        if self.missing_account_id {
+            routing.as_object_mut().unwrap().remove("chatgptAccountId");
+        }
+        let credits: Vec<Value> = (0..self.credits)
+            .map(|i| json!({ "id": format!("credit-{i}"), "status": "available", "expiresAt": "$now+864000" }))
+            .collect();
+        json!({ "responses": {
+            "account/read": {
+                "account": { "type": "chatgpt", "email": self.email, "planType": self.plan,
+                             "workspaceName": self.workspace },
+                "userId": format!("user-{:04}", self.n),
+                "requiresOpenaiAuth": true,
+                "workspaceRouting": routing,
+            },
+            "account/rateLimits/read": {
+                "ordinaryUsageAllowed": true,
+                "rateLimits": {
+                    "primary": window(self.five, 300), "secondary": window(self.week, 10_080),
+                    "rateLimitReachedType": null, "spendControlReached": false,
+                    "planType": self.plan,
+                },
+                "rateLimitResetCredits": { "availableCount": self.credits, "credits": credits },
+            }
+        }})
+    }
+}
+
+/// A Codex home without a login.
+pub fn signed_out_codex() -> Value {
+    json!({ "responses": {
+        "account/read": { "account": null, "requiresOpenaiAuth": true }
+    }})
+}
+
+/// The 14 Codex accounts of PLAN §4.
+pub fn codex_fixture() -> Vec<Cx> {
+    let mut v: Vec<Cx> = [
+        (1, (25.0, 3), (46.0, 90)),
+        (2, (60.0, 1), (30.0, 40)),
+        (3, (10.0, 4), (85.0, 20)),
+        (4, (92.0, 2), (55.0, 100)),
+        (5, (0.0, 5), (12.0, 150)),
+        (6, (45.0, 2), (62.0, 70)),
+        (7, (100.0, 1), (71.0, 60)),
+        (8, (5.0, 4), (99.0, 30)),
+        (9, (33.0, 3), (20.0, 120)),
+        (10, (18.0, 4), (38.0, 75)),
+    ]
+    .into_iter()
+    .map(|(n, f, w)| Cx::new(n, f, w))
+    .collect();
+    // Two workspaces that share one email and one display name.
+    for i in [1usize, 2] {
+        v[i].email = Some("shared@example.invalid".into());
+        v[i].workspace = Some("Studio North".into());
+    }
+    v[4].plan = "plus".into();
+    v[5].credits = 1; // a pending reset
+    v[7].hidden = true;
+    v[8].missing_account_id = true;
+    let mut broken = Cx::new(11, (0.0, 1), (0.0, 1)); // error with no email
+    broken.email = None;
+    broken.auth_error = true;
+    let mut desktop = Cx::new(14, (40.0, 2), (50.0, 80));
+    desktop.kind = Kind::Desktop;
+    desktop.email = Some("desk@example.invalid".into());
+    let mut ext1 = Cx::new(12, (70.0, 1), (15.0, 160));
+    let mut ext2 = Cx::new(13, (8.0, 4), (59.0, 33));
+    for (i, e) in [&mut ext1, &mut ext2].into_iter().enumerate() {
+        e.kind = Kind::External;
+        e.id = format!("codex-ext{}", i + 1);
+        e.label = format!("Ext {}", i + 1);
+    }
+    ext2.five = None; // weekly only
+    v.extend([broken, ext1, ext2, desktop]);
+    v
+}
+
+/// One scripted Antigravity login: remaining fractions of (5h, weekly) for each group.
+#[derive(Debug, Clone)]
+pub struct Ag {
+    pub n: u32,
+    pub email: String,
+    pub gemini: (Option<f64>, f64),
+    pub claude: (Option<f64>, f64),
+    /// Also the default login (the duplicate of a preferred profile).
+    pub default: bool,
+}
+
+impl Ag {
+    pub fn new(n: u32, gemini: (Option<f64>, f64), claude: (Option<f64>, f64)) -> Ag {
+        Ag {
+            n,
+            email: format!("agy{n}@example.invalid"),
+            gemini,
+            claude,
+            default: false,
+        }
+    }
+
+    pub fn scenario(&self) -> Value {
+        let now = now_epoch();
+        let group = |name: &str, g: (Option<f64>, f64), h: i64| {
+            let mut b = vec![json!({ "id": format!("{name}-weekly"), "window": "weekly",
+                "remaining_fraction": g.1,
+                "reset_time": aq_core::contract::rfc3339(now + h * 3600) })];
+            if let Some(f) = g.0 {
+                b.push(json!({ "id": format!("{name}-5h"), "window": "5h",
+                    "remaining_fraction": f,
+                    "reset_time": aq_core::contract::rfc3339(now + 3 * 3600) }));
+            }
+            json!({ "name": name, "buckets": b })
+        };
+        let h = 40 + i64::from(self.n) * 9;
+        json!({ "email": self.email, "usage": {
+            "conversation_id": "", "status": "SUCCESS", "response": "",
+            "command": { "name": "usage", "data": { "groups": [
+                group(GEMINI, self.gemini, h), group(CLAUDE, self.claude, h + 5),
+            ]}}
+        }})
+    }
+}
+
+/// The 8 Antigravity emails of PLAN §4.
+pub fn agy_fixture() -> Vec<Ag> {
+    let mut v = vec![
+        Ag::new(1, (Some(0.75), 0.54), (Some(1.0), 0.8)),
+        Ag::new(2, (None, 0.62), (None, 0.31)), // a plan without 5h
+        Ag::new(3, (Some(0.12), 0.4), (Some(0.5), 0.15)),
+        Ag::new(4, (Some(0.9), 0.93), (None, 0.0)), // 5h missing and weekly 0
+        Ag::new(5, (Some(0.4), 0.22), (Some(0.66), 0.71)),
+        Ag::new(6, (Some(1.0), 1.0), (Some(1.0), 0.99)),
+        Ag::new(7, (Some(0.0), 0.35), (Some(0.3), 0.44)),
+        Ag::new(8, (Some(0.55), 0.07), (Some(0.81), 0.6)),
+    ];
+    v[0].default = true;
+    v
+}
+
+/// Publishes one successful Codex read `age` seconds old, without running a CLI.
+pub fn publish_codex(store: &Store, unit: &str, identity: &str, five: f64, week: f64, age: i64) {
+    publish(store, unit, identity, five, week, age, "ok", "0.179.0", 1);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn publish(
+    store: &Store,
+    unit: &str,
+    identity: &str,
+    five: f64,
+    week: f64,
+    age: i64,
+    status: &str,
+    version: &str,
+    generation: u32,
+) {
+    let at = now_epoch() - age;
+    let info = Info {
+        email: Some(format!("{unit}@example.invalid")),
+        plan: Some("team".into()),
+        identity: Some(identity.into()),
+        restrictions: Some(Restrictions {
+            ordinary_usage_allowed: Some(true),
+            ..Restrictions::default()
+        }),
+        credits: Some(ResetCredits::none()),
+        ..Info::default()
+    };
+    store
+        .publish_with_info(
+            &Attempt {
+                unit: unit.into(),
+                grp: String::new(),
+                provider: "codex".into(),
+                attempt_at: at,
+                status: status.into(),
+                ttl_seconds: 615,
+                generation: Some(generation),
+                catalog_revision: store.gates().unwrap().catalog_revision,
+                cli_version: Some(version.into()),
+                binary: Some(BinaryId {
+                    path: "fake".into(),
+                    size: 1,
+                    mtime: 1,
+                }),
+                values: (status == "ok").then(|| UnitValues {
+                    five_hour: Window::valid(five, Some(now_epoch() + 7200)),
+                    weekly: Window::valid(week, Some(now_epoch() + 300_000)),
+                }),
+            },
+            Some(&serde_json::to_value(info).unwrap()),
+        )
+        .unwrap();
+}
+
+/// The JSON lines a fake logged in `dir`.
+pub fn log_lines(dir: &Path, name: &str) -> Vec<Value> {
+    std::fs::read_to_string(dir.join(name))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+pub fn starts(dir: &Path, name: &str) -> usize {
+    log_lines(dir, name)
+        .iter()
+        .filter(|l| l["event"] == "start")
+        .count()
+}
+
+/// Polls until `f` holds; panics with `what` after `secs`.
+pub fn wait_for(what: &str, secs: u64, mut f: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(secs);
+    while !f() {
+        assert!(Instant::now() < end, "timed out waiting for: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}

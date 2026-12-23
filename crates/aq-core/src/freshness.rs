@@ -12,6 +12,12 @@ pub enum AttemptStatus {
     Error,
     Malformed,
     AuthFailure,
+    /// The observed `agy` version is not isolation-verified: the profile was not read (A2, §3.2).
+    #[serde(rename = "isolation_unverified")]
+    IsolationUnverified,
+    /// The identity bracket differed from itself or from the bound key: discarded (A2, §3.2).
+    #[serde(rename = "identity_changed")]
+    IdentityChanged,
 }
 
 /// The CLI binary used for a read: path + size + mtime (§3.5).

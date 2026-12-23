@@ -149,10 +149,7 @@ fn t27_adapter_antigravity_5h_full_without_reset_once_then_twice() {
             tag,
             &json!({ "email": "ag@example.invalid", "usage": { "sequence": seq } }),
         );
-        let t = AgyTarget {
-            binary: fakes().agy.clone(),
-            profile: prof,
-        };
+        let t = AgyTarget::default_login(&fakes().agy, prof);
         rt.block_on(agy_two_read(
             &ad.agy,
             &t,

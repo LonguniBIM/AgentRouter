@@ -14,6 +14,7 @@
 //! - [`recovery`] — state-loss recovery R1–R10 with merge-forward (§6.7)
 //! - [`digest`] — `logicalDigest` (§6.7)
 //! - [`backup`] — online backups (§6.6)
+//! - [`sample`] — reads kept for learning (§4.5)
 //! - [`log`] — the sanitized log (§6.6, §6.8)
 //! - [`hooks`] — the test-only fault-injection seam (crash and disk-full points)
 //!
@@ -25,6 +26,7 @@ pub mod admission;
 pub mod backup;
 pub mod digest;
 mod error;
+pub mod events;
 pub mod fsutil;
 pub mod hooks;
 pub mod journal;
@@ -33,6 +35,7 @@ pub mod lock;
 pub mod log;
 pub mod paths;
 pub mod recovery;
+pub mod sample;
 pub mod schema;
 pub mod settings;
 pub mod store;

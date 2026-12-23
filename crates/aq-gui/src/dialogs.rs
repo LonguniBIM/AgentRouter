@@ -1,0 +1,559 @@
+//! Dialogs and the recovery screens (SPEC §2, §5.2, §5.3, §5.8, §6.7).
+
+use crate::app::{App, tab_name};
+use crate::local;
+use crate::theme;
+use aq_app::engine::{Cmd, Flow, FlowKind, Mode};
+use aq_app::inventory::FlowError;
+use aq_core::model::{ProfileKind, Provider};
+use aq_store::journal::{Branch, Choice, Classification, RStep};
+use aq_store::recovery::Leave;
+use eframe::egui::{self, Id, Key, Modal, RichText, ScrollArea, Ui};
+use std::path::PathBuf;
+
+/// Longest nickname, in characters (§2).
+pub const NAME_MAX: usize = 60;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Dialog {
+    None,
+    Rename {
+        id: String,
+        label: String,
+        text: String,
+        first: bool,
+    },
+    Manage {
+        search: String,
+        hidden_only: bool,
+    },
+    Register {
+        provider: Provider,
+        path: String,
+    },
+    Add {
+        provider: Provider,
+    },
+    Acknowledge {
+        id: String,
+        label: String,
+    },
+}
+
+impl Dialog {
+    /// §6.2: scheduling pauses during confirmation, Manage and Acknowledge. (A login pauses it
+    /// in the engine.)
+    pub fn pauses(&self) -> bool {
+        !matches!(self, Dialog::None | Dialog::Rename { .. })
+    }
+}
+
+enum Then {
+    Stay,
+    Close,
+    Send(Cmd),
+}
+
+fn modal(id: &'static str) -> Modal {
+    Modal::new(Id::unique(id)).frame(
+        egui::Frame::new()
+            .fill(theme::PANEL)
+            .stroke(egui::Stroke::new(1.0, theme::LINE))
+            .corner_radius(10)
+            .inner_margin(18),
+    )
+}
+
+fn title(ui: &mut Ui, t: &str) {
+    ui.label(RichText::new(t).font(theme::strong(16.0)));
+    ui.add_space(4.0);
+}
+
+pub fn show(app: &mut App, ctx: &egui::Context) {
+    flow(app, ctx);
+    if app.dialog == Dialog::None {
+        return;
+    }
+    if let Some(rx) = &app.picked {
+        match rx.try_recv() {
+            Ok(p) => {
+                if let Dialog::Register { path, .. } = &mut app.dialog {
+                    *path = p.to_string_lossy().into_owned();
+                }
+                app.picked = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => app.picked = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
+    let mut d = std::mem::replace(&mut app.dialog, Dialog::None);
+    let r = modal("dialog").show(ctx, |ui| {
+        ui.set_width(if matches!(d, Dialog::Manage { .. }) {
+            520.0
+        } else {
+            400.0
+        });
+        match &mut d {
+            Dialog::None => Then::Close,
+            Dialog::Rename {
+                id,
+                label,
+                text,
+                first,
+            } => rename(ui, id, label, text, first),
+            Dialog::Manage {
+                search,
+                hidden_only,
+            } => manage(app, ui, search, hidden_only),
+            Dialog::Register { provider, path } => register(app, ui, *provider, path),
+            Dialog::Add { provider } => add(ui, *provider),
+            Dialog::Acknowledge { id, label } => acknowledge(ui, id, label),
+        }
+    });
+    let outside = r.should_close();
+    match r.inner {
+        Then::Send(c) => app.backend.send(c),
+        Then::Close => {}
+        Then::Stay if outside => {}
+        Then::Stay => app.dialog = d,
+    }
+}
+
+fn rename(ui: &mut Ui, id: &str, label: &str, text: &mut String, first: &mut bool) -> Then {
+    title(ui, &format!("Rename {label}"));
+    let edit = ui.add(
+        egui::TextEdit::singleline(text)
+            .char_limit(NAME_MAX)
+            .hint_text("Default name")
+            .desired_width(f32::INFINITY),
+    );
+    edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Name"));
+    if std::mem::take(first) {
+        edit.request_focus();
+    }
+    ui.label(
+        RichText::new("Up to 60 characters. Leave it empty to restore the default name.")
+            .small()
+            .color(theme::MUTED),
+    );
+    ui.add_space(8.0);
+    let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+    let mut then = Then::Stay;
+    ui.horizontal(|ui| {
+        if ui.button("Save").clicked() || enter {
+            // The bytes from the input method, untouched (§2 DR-011).
+            let name = (!text.trim().is_empty()).then(|| text.clone());
+            then = Then::Send(Cmd::Rename(id.to_string(), name));
+        }
+        if ui.button("Cancel").clicked() {
+            then = Then::Close;
+        }
+    });
+    then
+}
+
+fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -> Then {
+    title(ui, "Manage accounts");
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::TextEdit::singleline(search)
+                .hint_text("Search")
+                .desired_width(240.0),
+        );
+        ui.checkbox(hidden_only, "Hidden only");
+    });
+    ui.add_space(6.0);
+    let needle = search.trim().to_lowercase();
+    let mut send = None;
+    let mut seen: Vec<&str> = Vec::new();
+    ScrollArea::vertical()
+        .max_height(320.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for u in &app.snap.model.units {
+                let Some(a) = &u.account else { continue };
+                if seen.contains(&u.unit.as_str()) || (*hidden_only && !a.hidden) {
+                    continue;
+                }
+                seen.push(&u.unit);
+                let name = a.nickname.clone().unwrap_or_else(|| a.label.clone());
+                let email = u.info.email.clone().unwrap_or_default();
+                if !format!("{name} {email} {}", a.label)
+                    .to_lowercase()
+                    .contains(&needle)
+                {
+                    continue;
+                }
+                ui.horizontal(|ui| {
+                    ui.set_min_height(28.0);
+                    let kind = match u.kind {
+                        ProfileKind::External => "registered",
+                        _ => "managed",
+                    };
+                    ui.vertical(|ui| {
+                        ui.add(egui::Label::new(RichText::new(&name).strong()).truncate());
+                        let state = if a.hidden {
+                            "hidden".to_string()
+                        } else {
+                            u.attempt_status().map_or("not read".into(), |s| {
+                                aq_app::board::attempt_text(s).to_string()
+                            })
+                        };
+                        ui.label(
+                            RichText::new(format!(
+                                "{} · {} · {kind} · {state}",
+                                tab_name(u.provider),
+                                a.label
+                            ))
+                            .small()
+                            .color(theme::MUTED),
+                        );
+                    });
+                    if a.hidden {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let b = egui::Button::new("Restore");
+                            if ui.add_enabled(app.snap.writable(), b).clicked() {
+                                send = Some(Cmd::SetHidden(u.unit.clone(), false));
+                            }
+                        });
+                    }
+                });
+                ui.separator();
+            }
+            if seen.is_empty() {
+                ui.label(RichText::new("No account").color(theme::MUTED));
+            }
+        });
+    ui.add_space(6.0);
+    if let Some(c) = send {
+        app.backend.send(c);
+    }
+    if ui.button("Close").clicked() {
+        Then::Close
+    } else {
+        Then::Stay
+    }
+}
+
+fn register(app: &mut App, ui: &mut Ui, provider: Provider, path: &mut String) -> Then {
+    title(
+        ui,
+        &format!("Register an existing {} login", tab_name(provider)),
+    );
+    ui.label(match provider {
+        Provider::Codex => {
+            "Choose a Codex home: a folder that contains auth.json. AI Quota reads it and never \
+             writes to it."
+        }
+        Provider::Antigravity => {
+            "Choose the user folder of an agy login. AI Quota reads it and never writes to it."
+        }
+    });
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        let e = ui.add(
+            egui::TextEdit::singleline(path)
+                .hint_text("Folder")
+                .desired_width(290.0),
+        );
+        e.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Folder"));
+        if ui.button("Browse…").clicked() {
+            app.start_pick(&ui.ctx().clone());
+        }
+    });
+    ui.add_space(8.0);
+    let mut then = Then::Stay;
+    ui.horizontal(|ui| {
+        let ok = !path.trim().is_empty();
+        if ui.add_enabled(ok, egui::Button::new("Register")).clicked() {
+            let p = PathBuf::from(path.trim().trim_matches('"'));
+            then = Then::Send(Cmd::Register(provider, p));
+        }
+        if ui.button("Cancel").clicked() {
+            then = Then::Close;
+        }
+    });
+    then
+}
+
+fn add(ui: &mut Ui, provider: Provider) -> Then {
+    title(ui, &format!("Add a {} account", tab_name(provider)));
+    ui.label(
+        "The official sign-in opens in your browser. The new login is kept in its own folder; the \
+         login you use now does not change.",
+    );
+    ui.add_space(8.0);
+    let mut then = Then::Stay;
+    ui.horizontal(|ui| {
+        if ui.button("Sign in").clicked() {
+            then = Then::Send(Cmd::Add(provider));
+        }
+        if ui.button("Cancel").clicked() {
+            then = Then::Close;
+        }
+    });
+    then
+}
+
+fn acknowledge(ui: &mut Ui, id: &str, label: &str) -> Then {
+    title(ui, &format!("Reset of {label}: outcome unknown"));
+    ui.label(
+        "The request was sent but its result never arrived. Check the account in Codex, then say \
+         what you believe. The provider's answer stays recorded as unknown.",
+    );
+    ui.add_space(8.0);
+    let mut then = Then::Stay;
+    ui.horizontal_wrapped(|ui| {
+        for (text, belief) in [
+            ("The reset was used", "believe used"),
+            ("It was not used", "believe not used"),
+            ("I don't know", "don't know"),
+        ] {
+            if ui.button(text).clicked() {
+                then = Then::Send(Cmd::Acknowledge(id.to_string(), belief.to_string()));
+            }
+        }
+        if ui.button("Cancel").clicked() {
+            then = Then::Close;
+        }
+    });
+    then
+}
+
+/// Register and Add while they run, and how they ended.
+fn flow(app: &mut App, ctx: &egui::Context) {
+    let flow = app.snap.flow.clone();
+    if flow == Flow::Idle {
+        return;
+    }
+    let mut send = None;
+    let r = modal("flow").show(ctx, |ui| {
+        ui.set_width(400.0);
+        match &flow {
+            Flow::Idle => {}
+            Flow::Running(kind, p) => {
+                title(
+                    ui,
+                    match kind {
+                        FlowKind::Add => "Waiting for the sign-in…",
+                        FlowKind::Register => "Checking the login…",
+                    },
+                );
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(match kind {
+                        FlowKind::Add => "Finish signing in in your browser.".to_string(),
+                        FlowKind::Register => format!("Reading {} once.", tab_name(*p)),
+                    });
+                });
+                ui.add_space(8.0);
+                if ui.button("Cancel").clicked() {
+                    send = Some(Cmd::CancelFlow);
+                }
+            }
+            Flow::Done { label, .. } => {
+                title(ui, "Account added");
+                ui.label(format!("It is in the list as {label}."));
+                ui.add_space(8.0);
+                if ui.button("Close").clicked() {
+                    send = Some(Cmd::DismissFlow);
+                }
+            }
+            Flow::Failed(_, e) => {
+                title(ui, "Nothing was added");
+                ui.label(e.text());
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if let FlowError::AlreadyKnown { id, hidden, .. } = e {
+                        let t = if *hidden {
+                            "Restore it"
+                        } else {
+                            "Show the card"
+                        };
+                        if ui.button(t).clicked() {
+                            if *hidden {
+                                app.backend.send(Cmd::SetHidden(id.clone(), false));
+                            }
+                            app.search.clear();
+                            app.filter = Default::default();
+                            app.selected = Some(id.clone());
+                            send = Some(Cmd::DismissFlow);
+                        }
+                    }
+                    if ui.button("Close").clicked() {
+                        send = Some(Cmd::DismissFlow);
+                    }
+                });
+            }
+        }
+    });
+    if send.is_none() && r.should_close() && !matches!(flow, Flow::Running(..)) {
+        send = Some(Cmd::DismissFlow);
+    }
+    if let Some(c) = send {
+        app.backend.send(c);
+    }
+}
+
+/// `state-100-20261223T101500Z.db` → the time it was made, for the R6 list.
+fn backup_name(file: &str) -> String {
+    let stamp = file
+        .trim_end_matches(".db")
+        .rsplit('-')
+        .next()
+        .unwrap_or_default();
+    let d: Vec<u8> = stamp.bytes().filter(u8::is_ascii_digit).collect();
+    let digits = String::from_utf8(d).unwrap_or_default();
+    if digits.len() < 14 {
+        return file.to_string();
+    }
+    let iso = format!(
+        "{}-{}-{}T{}:{}:{}Z",
+        &digits[..4],
+        &digits[4..6],
+        &digits[6..8],
+        &digits[8..10],
+        &digits[10..12],
+        &digits[12..14]
+    );
+    aq_providers::time::parse_rfc3339(&iso).map_or_else(
+        || file.to_string(),
+        |t| format!("Backup of {}", local::day_time(t)),
+    )
+}
+
+/// Full-window states without a board: starting, state loss, R6, blocked recovery, failure.
+pub fn recovery(app: &mut App, ui: &mut Ui) {
+    let mut send = None;
+    let big = |ui: &mut Ui, t: &str| {
+        ui.label(RichText::new(t).font(theme::strong(20.0)));
+        ui.add_space(6.0);
+    };
+    match &app.snap.mode {
+        Mode::Starting => {
+            ui.label(RichText::new("Starting…").color(theme::MUTED));
+        }
+        Mode::RecoveryRequired(why) => {
+            big(ui, "State recovery required");
+            ui.label(why);
+            ui.label(
+                "Your account folders are not affected. Recovery first copies and checks what is \
+                 left of the database, then asks how to continue. Until it is done, nothing is \
+                 read and no recommendation is made.",
+            );
+            ui.add_space(12.0);
+            if ui.button("Start recovery").clicked() {
+                send = Some(Cmd::StartRecovery);
+            }
+        }
+        Mode::Recovering => {
+            big(ui, "Recovering…");
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(
+                    "Every step is recorded. Closing the window is safe; recovery continues \
+                          at the next start.",
+                );
+            });
+        }
+        Mode::Choose {
+            classification,
+            backups,
+        } => {
+            big(ui, "How should the state be restored?");
+            ui.label(match classification {
+                Classification::ReadableComplete => "The damaged database can be read completely.",
+                Classification::ReadablePartial => "The damaged database can be read in part.",
+                Classification::Unreadable => "The damaged database cannot be read.",
+            });
+            ui.add_space(8.0);
+            if backups.is_empty() {
+                ui.label(RichText::new("There is no backup.").color(theme::AMBER));
+            }
+            ScrollArea::vertical().max_height(330.0).show(ui, |ui| {
+                // Newest first.
+                for b in backups.iter().rev() {
+                    ui.group(|ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(backup_name(b)).strong());
+                        ui.horizontal_wrapped(|ui| {
+                            let mut offer = |ui: &mut Ui, text: &str, branch, on| {
+                                if ui.add_enabled(on, egui::Button::new(text)).clicked() {
+                                    send = Some(Cmd::Choose(Choice {
+                                        branch,
+                                        backup: Some(b.clone()),
+                                        backup_sha256: None,
+                                    }));
+                                }
+                            };
+                            offer(
+                                ui,
+                                "Restore it and keep newer changes",
+                                Branch::MergeForward,
+                                classification.is_readable(),
+                            );
+                            offer(ui, "Restore only this backup", Branch::BackupOnly, true);
+                        });
+                    });
+                }
+            });
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(
+                    "Starting empty forgets names, order and registered folders. Account folders \
+                     stay on disk.",
+                )
+                .color(theme::MUTED),
+            );
+            if ui.button("Start empty").clicked() {
+                send = Some(Cmd::Choose(Choice {
+                    branch: Branch::Empty,
+                    backup: None,
+                    backup_sha256: None,
+                }));
+            }
+        }
+        Mode::RecoveryBlocked(b) => {
+            big(ui, "Recovery is blocked");
+            ui.label(&b.reason);
+            ui.add_space(8.0);
+            let folder = app.cfg.root.path().display();
+            let files = b.files.join(", ");
+            if b.step == RStep::R3 {
+                ui.label(format!(
+                    "Changed or missing in {folder}: {files}. Put it back and try again, or start \
+                     over with the files as they are now."
+                ));
+            } else if !b.files.is_empty() {
+                ui.label(format!(
+                    "Another program wrote {files} in {folder}. Close that program, move the file \
+                     to another folder, then try again. AI Quota does not delete it."
+                ));
+            } else if matches!(b.step, RStep::R6 | RStep::R7a | RStep::R7b) {
+                ui.label("Try again to choose another backup, or to start empty.");
+            }
+            ui.label(format!(
+                "Verified copies of the old database are kept in {}.",
+                app.cfg.root.recovery_root().display()
+            ));
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ui.button("Try again").clicked() {
+                    send = Some(Cmd::LeaveBlockedRecovery(Leave::TryAgain));
+                }
+                if b.start_over && ui.button("Start over").clicked() {
+                    send = Some(Cmd::LeaveBlockedRecovery(Leave::StartOver));
+                }
+            });
+        }
+        Mode::Failed(why) => {
+            big(ui, "AI Quota could not start");
+            ui.label(why);
+            ui.label("Close the window and start again.");
+        }
+        _ => {}
+    }
+    if let Some(c) = send {
+        app.backend.send(c);
+    }
+}

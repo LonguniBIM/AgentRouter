@@ -10,43 +10,6 @@ use aq_store::{DataRoot, Error};
 use common::*;
 use std::time::Duration;
 
-/// K as a backup and L as a live trio (`state.db`, `-wal`, `-shm`) with a WAL-only action.
-fn scenario(r: &Root) {
-    make_backup(&r.root, |f| {
-        f.account("acc1", "id-1", 100);
-        f.account("acc2", "id-2", 100);
-        f.gate("acc1", "open", None, None, None);
-        f.action("rk", "reset", "acc1", "id-1", "dispatched", None, 100);
-    });
-    let scratch = r._dir.path().join("l-scratch.db");
-    let conn = open_fixture(&scratch);
-    {
-        let f = Fx { c: &conn };
-        f.account("acc1", "id-1", 100);
-        f.account("acc2", "id-2", 150);
-        f.gate("acc1", "in_flight", None, Some("wl"), None);
-        f.action("wl", "wake", "acc1", "id-1", "dispatched", None, 200);
-        f.optin("acc1", "wake");
-        conn.execute("UPDATE meta SET recovery_state = 'ok'", [])
-            .unwrap();
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-            .unwrap();
-        conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
-        f.action("rl-wal", "reset", "acc2", "id-2", "dispatched", None, 210);
-        f.log("log-1", 300);
-        conn.execute("UPDATE meta SET recovery_state = 'ok'", [])
-            .unwrap();
-    }
-    for (src, dst) in [
-        (scratch.clone(), r.root.state_db()),
-        (scratch.with_extension("db-wal"), r.root.state_wal()),
-        (scratch.with_extension("db-shm"), r.root.state_shm()),
-    ] {
-        std::fs::copy(src, dst).unwrap();
-    }
-    drop(conn);
-}
-
 fn env_run(root: &DataRoot, hooks: &dyn aq_store::hooks::Hooks) -> aq_store::Result<Outcome> {
     let ch = Choose(Branch::MergeForward);
     let env = recovery::Env::new(hooks, &ch);
