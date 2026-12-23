@@ -108,10 +108,13 @@ fn t38a_hide_or_relogin_during_in_flight_read() {
     let reqs = c.request_refresh_all(T0);
     let tok = |u: &str| reqs.iter().find(|r| r.unit == u).unwrap().token;
 
-    // Hide during the read: late result discarded, never re-read.
+    // Hide during the read (SPEC 5.4, A3 D8): the revision does not change; the late result
+    // is discarded by the hidden flag and the unit is never re-read.
+    let rev = c.revision();
     c.hide("hide-me");
+    assert_eq!(c.revision(), rev, "hide is a display change");
     let (applied, next) = c.on_result(tok("hide-me"), ok(T0 + 2), T0 + 2);
-    assert_eq!(applied, Applied::DiscardedRevision);
+    assert_eq!(applied, Applied::DiscardedHidden);
     assert!(next.iter().all(|r| r.unit != "hide-me"));
     assert!(c.published("hide-me").is_none());
 
@@ -136,6 +139,23 @@ fn t38a_hide_or_relogin_during_in_flight_read() {
         "hidden unit never re-queued"
     );
     assert!(c.is_hidden("hide-me"));
+}
+
+/// SPEC 5.4 (A3 D8): hiding one unit does not discard the in-flight reads of the others,
+/// and their published rows stay fresh.
+#[test]
+fn t38a_a3_hide_does_not_discard_other_units_reads() {
+    let mut c = Coordinator::new(T0 - H, 1);
+    c.load_unit("hide-me", Provider::Codex, 1, 300, None);
+    c.load_unit("other", Provider::Codex, 1, 300, None);
+    let reqs = c.request_refresh_all(T0);
+    let tok = |u: &str| reqs.iter().find(|r| r.unit == u).unwrap().token;
+    c.hide("hide-me");
+    assert_eq!(
+        c.on_result(tok("other"), ok(T0 + 2), T0 + 2).0,
+        Applied::Published
+    );
+    assert_eq!(c.freshness("other", T0 + 3, true), Ok(()));
 }
 
 #[test]

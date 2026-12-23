@@ -55,8 +55,10 @@ pub enum ReadOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Applied {
     Published,
-    /// Revision or generation changed while in flight: discarded (and re-queued if visible).
+    /// Revision or generation changed while in flight: discarded and re-queued.
     DiscardedRevision,
+    /// The unit was hidden while in flight: discarded, not re-queued (SPEC 5.4 §6.2, A3 D8).
+    DiscardedHidden,
     /// No such in-flight read (already timed out, or unknown token).
     DiscardedUnknown,
 }
@@ -130,12 +132,12 @@ impl Coordinator {
         }
     }
 
-    /// Hide: a catalog change (revision + 1). A hidden unit is never read again.
+    /// Hide: a display change, so the revision does not change (SPEC 5.4 §5 item 5 and §6.2,
+    /// A3 D8). A hidden unit is never read again; a read in flight is discarded on return.
     pub fn hide(&mut self, unit: &str) {
         if let Some(s) = self.slots.get_mut(unit) {
             s.hidden = true;
             s.again = false;
-            self.revision += 1;
         }
         self.queue.retain(|u| u != unit);
     }
@@ -270,6 +272,11 @@ impl Coordinator {
         let producer_epoch = self.producer_epoch;
         let s = self.slots.get_mut(&unit).expect("slot exists");
         s.in_flight = None;
+        // A unit hidden since the request started: discarded by the flag (A3 D8).
+        if s.hidden {
+            s.again = false;
+            return (Applied::DiscardedHidden, self.dispatch(now));
+        }
         // Revision guard (§6.2).
         if req.revision != revision || req.generation != s.generation {
             s.again = false;

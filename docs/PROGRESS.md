@@ -1,10 +1,11 @@
-# AI Quota 5.3 — Progress
+# AI Quota 5.4 — Progress
 
-This file tracks progress against the approved **PLAN 5.3** (`docs/review/PLAN-AI-Quota-5.3-candidate.md`, SHA-256 `9F970D6B…2414`) and **SPEC 5.3** (`C8DE7466…F8C6`). Approved amendments, both on 2026-12-23:
+This file tracks progress against the approved **PLAN 5.4** (`docs/review/PLAN-AI-Quota-5.4-candidate.md`, SHA-256 `90D88103…1F5D`) and **SPEC 5.4** (`D74A91C4…5897`). Approved amendments, all on 2026-12-23:
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
+- A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
 
-PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it, and neither amendment changes their results. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
+PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
 ## Milestones
 
@@ -13,7 +14,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it, and neithe
   - All M1 tests pass: T01–T05, T06a, T13a, T26–T28, T33, T37, T38a, T42, T45a, T49, T50a. `scripts/check.ps1` exits 0.
   - V8: FAIL under the no-margin rule, by noise-level margins in 3 of 6 configurations. The Owner kept ADR 0003 (decision D1). T26 is a regression lock on the accepted result. See `docs/review/evidence/V8-result.md`.
   - The Owner accepted SPEC interpretations Q1–Q8 (decision D2). See `docs/review/evidence/M1-owner-decisions.md`.
-  - Open follow-up: Q7, where a catalog change stales every unit. Review it in M3/M4.
+  - Q7, where a catalog change stales every unit, was resolved in M3 by **D8**.
 - [x] **M2 · Providers** — exit criteria met. Commit `1eafdf7` (2026-12-23).
   - On fakes and fixtures, T11, T12, T13b, the T14 adapter part and the T27 adapter part pass. `scripts/check.ps1` passes, and the M1 tests stay green.
   - Read-only real-CLI runs were recorded. See `docs/review/evidence/M2-real-cli-run.md`.
@@ -25,7 +26,26 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it, and neithe
   - C11: agy 1.6.2 keeps its token in Windows Credential Manager, so `USERPROFILE` does not isolate the login. Owner decision **D6**: Antigravity is single-account, read-only, monitoring the machine's default login. It took effect through amendment A1 (SPEC/PLAN 5.2, ADR 0007). See `docs/review/evidence/C11-agy-profile-isolation.md`. **Superseded by A2:** with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`, `agy` 1.6.3 isolates logins (C12, V10 PASS). Multi-account is allowed on isolation-verified versions; on every other version A1's single-account behaviour applies.
   - The Owner accepted SPEC interpretations Q9–Q11 as proposed. Q9 covers the `agy` `"disabled": true` bucket; **D7** tightens it so a disabled bucket is never idle. See `docs/review/evidence/M2-owner-decisions.md`.
   - Deferred: fake-codex reset outcomes (M7); the model list and wake recording (M6b); the GUI part of T14 (M4); V9.
-- [ ] **M3 · Store** — T48, T51 and T53 must pass, including T51(a8) and (a12–a15). These conditions come from the design approval.
+- [x] **M3 · Store** — exit criteria met (2026-12-23). Not committed yet.
+  - On temporary data roots, these pass: T22, T29 (store part), T43, T48, T51 and T53 (store parts). They include the binding T51 (a8) and (a12)–(a15), interrupted staging and promotion, evidence retention, and fail-closed admissions on any recovery failure.
+  - `scripts/check.ps1` exits 0, with 135 tests passing; the M1 and M2 tests stay green. The full table is in `docs/review/evidence/M3-store-report.md`.
+  - Owner decisions **D8**–**D12** (2026-12-23) resolve Q7, Q14, Q15, Q16 and Q20, and are implemented:
+    - D8: hide and rename no longer stale units;
+    - D9: no generation is taken from a dropped id;
+    - D10: incomplete history keeps specific suspend reasons;
+    - D11: `bin\` junction retargeted in place;
+    - D12: G9 only during recovery.
+
+    See `docs/review/evidence/M3-owner-decisions.md`.
+  - D8–D11 departed from the SPEC 5.3 text, and D12 narrowed it. Amendment **A3** carries them; the Owner approved it on 2026-12-23, so SPEC/PLAN 5.4 are authoritative.
+  - Following A3, `aq-core` was updated: `Coordinator::hide` no longer increments the revision, a late result for a hidden unit is `Applied::DiscardedHidden`, and there is a new test `t38a_a3_hide_does_not_discard_other_units_reads`. Not committed yet.
+  - Q12, Q13, Q17–Q19, Q21 and Q22 keep the implemented interpretation.
+  - Deferred:
+    - `aq activate` and the GUI blocked-mode, recovery and R6 chooser screens (M4);
+    - the shim read snapshot (M6a);
+    - the wake and reset flows on the store primitives (M6b, M7);
+    - start-up deletion of unpromoted generations and profile ACLs (M5);
+    - end-to-end T48, T51 and T53 on the release build, and T24 (M8).
 - [ ] **M4 · GUI + CLI** — M4b covers:
   - Antigravity Register on isolation-verified versions;
   - the `agy` runner's two run kinds and the identity bracket;
