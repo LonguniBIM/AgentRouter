@@ -1,2 +1,4 @@
 # Byte-level golden fixtures (SPEC 5.1 §6.5): never convert line endings.
 crates/aq-core/tests/golden/** -text
+# V1 protocol fixtures and the SHA-256-pinned schema bundle (PLAN 5.1 §3 V1): never convert line endings.
+tests/fixtures/protocol/** -text

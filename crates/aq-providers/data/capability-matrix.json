@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "source": "SPEC-AI-Quota-5.1 §6.3 (SHA-256 A47813AF…36DD). Each capability stays off until its own gate passes; the gate names are listed per entry. agy 1.6.1 is dropped (V1 FAIL path, Owner decision 2026-12-23: the 1.6.1 binary is no longer installed, so no real fixture can be captured); it is now an unknown version: read-only if parsing succeeds, with the banner.",
+  "entries": [
+    {
+      "cli": "codex",
+      "channel": "desktop",
+      "version": "0.179.0",
+      "read": true,
+      "readVerified": true,
+      "idle": false,
+      "wake": false,
+      "shimWraps": false,
+      "reset": false,
+      "resetReplaySupported": false,
+      "wakeCompletionSignal": null,
+      "gates": { "read": "V1", "idle": "V3", "wake": "V4", "shimWraps": "V6a/V6b", "reset": "V7 + OD-1" },
+      "evidence": "C01 schema SHA-256 9d6e1292…3a67c; V1 fixtures tests/fixtures/protocol/codex/0.179.0"
+    },
+    {
+      "cli": "codex",
+      "channel": "npm",
+      "version": "0.170.0",
+      "read": true,
+      "readVerified": false,
+      "idle": false,
+      "wake": false,
+      "shimWraps": false,
+      "reset": false,
+      "resetReplaySupported": false,
+      "wakeCompletionSignal": null,
+      "gates": { "shimWraps": "never" },
+      "evidence": "C06; read-only, unverified"
+    },
+    {
+      "cli": "agy",
+      "channel": "standalone",
+      "version": "1.6.2",
+      "read": true,
+      "readVerified": true,
+      "idle": false,
+      "wake": false,
+      "shimWraps": false,
+      "reset": false,
+      "resetReplaySupported": false,
+      "wakeCompletionSignal": null,
+      "gates": { "read": "V1", "idle": "V5", "wake": "V5 (Gemini only)" },
+      "evidence": "C07, C08b; V1 fixtures tests/fixtures/protocol/agy/1.6.2"
+    }
+  ]
+}

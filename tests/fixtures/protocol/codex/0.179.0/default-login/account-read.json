@@ -1,0 +1,15 @@
+{
+  "account": {
+    "email": "user-1@example.invalid",
+    "planType": "team",
+    "type": "chatgpt",
+    "workspaceName": "Workspace 1"
+  },
+  "requiresOpenaiAuth": true,
+  "userId": "user-0001",
+  "workspaceRouting": {
+    "accountRoutingOverride": "NO_CONSTRAINT",
+    "backendOrigin": "https://chatgpt.com",
+    "chatgptAccountId": "acct-0001"
+  }
+}

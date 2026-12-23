@@ -1,0 +1,1 @@
+{"source":"synthetic","cli":"agy","cliVersion":"1.6.2","loginStatusExit":0,"degradation":"five-hour-disabled-weekly-exhausted","basis":"real agy 1.6.2 fixture (5h bucket \"disabled\": true while weekly is 0), with remaining_fraction 1; SPEC 5.1 §3.2 does not mention \"disabled\" (open question)"}

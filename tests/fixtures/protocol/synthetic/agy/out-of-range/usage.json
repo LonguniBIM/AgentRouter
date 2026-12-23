@@ -1,0 +1,1 @@
+{"conversation_id":"","status":"SUCCESS","response":"","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":1.01},{"id":"gemini-5h","window":"5h","remaining_fraction":-0.01}]}]}}}

@@ -1,0 +1,22 @@
+{
+  "binary": "codex.exe",
+  "calls": [
+    "--version",
+    "app-server: initialize",
+    "initialized",
+    "account/read {refreshToken:false}",
+    "account/rateLimits/read"
+  ],
+  "capturedAt": "2026-12-23T03:18:46Z",
+  "cli": "codex",
+  "cliVersion": "0.179.0",
+  "redactions": {
+    "account-id": 2,
+    "email": 1,
+    "literal": 4,
+    "token": 1,
+    "user-id": 1,
+    "workspace": 1
+  },
+  "source": "real"
+}

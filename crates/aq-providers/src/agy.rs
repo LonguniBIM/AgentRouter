@@ -1,0 +1,376 @@
+//! Antigravity adapter (SPEC 5.1 §3.2): `agy login --status` and `agy usage --json`, with
+//! `USERPROFILE` = the profile directory.
+//!
+//! The declared windows of a group are exactly the `window` values present in the current
+//! response; nothing is inferred from the version, the plan or earlier reads. The response shape
+//! (weekly-only or 5h + weekly) is therefore never derived from the CLI version.
+
+use crate::job::Job;
+use crate::version::VersionCache;
+use crate::{Cancel, ReadError};
+use aq_core::contract::WindowDoc;
+use aq_core::freshness::{BinaryId, UnitValues};
+use aq_core::idle::AgyIdleRead;
+use aq_core::model::{Epoch, Window};
+use aq_core::validity::{
+    AgyCard, AgyGroupWindows, AgyProfileRead, AgyRawBucket, Raw, agy_cards, agy_group_windows,
+    agy_key, agy_normalize_email,
+};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::process::Command;
+
+pub const USAGE_ARGS: [&str; 2] = ["usage", "--json"];
+pub const STATUS_ARGS: [&str; 2] = ["login", "--status"];
+/// Per-unit read timeout (§6.2).
+pub const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// One group of `agy usage --json`, mapped.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgyGroup {
+    pub name: String,
+    pub windows: AgyGroupWindows,
+    /// The raw 5h bucket for the idle rule (§3.2): (`remaining_fraction`, has `reset_time`).
+    pub five_hour_raw: Option<(f64, bool)>,
+}
+
+impl AgyGroup {
+    pub fn values(&self) -> UnitValues {
+        UnitValues {
+            five_hour: self.windows.five_hour,
+            weekly: self.windows.weekly,
+        }
+    }
+
+    pub fn idle_read(&self, generation: u32) -> Option<AgyIdleRead> {
+        self.five_hour_raw
+            .map(|(remaining_fraction, has_reset_time)| AgyIdleRead {
+                generation,
+                remaining_fraction,
+                has_reset_time,
+            })
+    }
+}
+
+fn reset_raw(v: Option<&Value>) -> Raw {
+    match v {
+        None => Raw::Missing,
+        Some(Value::Null) => Raw::Null,
+        Some(Value::String(s)) if s.is_empty() => Raw::Missing,
+        Some(Value::String(s)) => crate::time::parse_rfc3339(s)
+            .map_or_else(|| Raw::Str(s.clone()), |t| Raw::Num(t as f64)),
+        Some(other) => Raw::from_json(Some(other)),
+    }
+}
+
+fn percent_raw(v: Option<&Value>) -> Raw {
+    match Raw::from_json(v) {
+        Raw::Num(f) => Raw::Num(f * 100.0),
+        other => other,
+    }
+}
+
+fn parse_json_document(stdout: &str) -> Option<Value> {
+    let t = stdout.trim();
+    serde_json::from_str(t).ok().or_else(|| {
+        let (a, b) = (t.find('{')?, t.rfind('}')?);
+        serde_json::from_str(t.get(a..=b)?).ok()
+    })
+}
+
+/// Maps the stdout of `agy usage --json`. One bad bucket or group never fails the read; a
+/// document that is not JSON, or has no `command.data.groups` array, is malformed.
+pub fn map_usage(stdout: &str) -> Result<Vec<AgyGroup>, ReadError> {
+    let v = parse_json_document(stdout)
+        .ok_or_else(|| ReadError::Malformed("usage output is not JSON".into()))?;
+    let o = v
+        .as_object()
+        .ok_or_else(|| ReadError::Malformed("usage output is not an object".into()))?;
+    if let Some(status) = o.get("status").and_then(Value::as_str)
+        && status != "SUCCESS"
+    {
+        let lower = status.to_lowercase();
+        return Err(if lower.contains("auth") || lower.contains("login") {
+            ReadError::Auth(format!("usage status {status}"))
+        } else {
+            ReadError::Provider(format!("usage status {status}"))
+        });
+    }
+    let groups = o
+        .get("command")
+        .and_then(|c| c.get("data"))
+        .and_then(|d| d.get("groups"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| ReadError::Malformed("no command.data.groups array".into()))?;
+    Ok(groups
+        .iter()
+        .map(|g| {
+            let name = g
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let buckets: Vec<&Value> = g
+                .get("buckets")
+                .and_then(Value::as_array)
+                .map(|b| b.iter().collect())
+                .unwrap_or_default();
+            let raw: Vec<AgyRawBucket> = buckets
+                .iter()
+                .map(|b| AgyRawBucket {
+                    window: Raw::from_json(b.get("window")),
+                    remaining_percent: percent_raw(b.get("remaining_fraction")),
+                    reset_time: reset_raw(b.get("reset_time")),
+                })
+                .collect();
+            let fives: Vec<&&Value> = buckets
+                .iter()
+                .filter(|b| b.get("window").and_then(Value::as_str) == Some("5h"))
+                .collect();
+            let five_hour_raw = match fives.as_slice() {
+                [b] => b
+                    .get("remaining_fraction")
+                    .and_then(Value::as_f64)
+                    .map(|f| {
+                        let has_reset =
+                            !matches!(reset_raw(b.get("reset_time")), Raw::Missing | Raw::Null);
+                        (f, has_reset)
+                    }),
+                _ => None,
+            };
+            AgyGroup {
+                name,
+                windows: agy_group_windows(&raw),
+                five_hour_raw,
+            }
+        })
+        .collect())
+}
+
+/// The email in the output of `agy login --status`: the first token that looks like an address.
+/// A non-zero exit or no address means not signed in.
+pub fn parse_login_status(stdout: &str, exit_code: Option<i32>) -> Result<String, ReadError> {
+    if exit_code != Some(0) {
+        return Err(ReadError::Auth(format!(
+            "login --status exited with {}",
+            exit_code.map_or("signal".to_string(), |c| c.to_string())
+        )));
+    }
+    stdout
+        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '(' | ')' | ',' | ';'))
+        .map(|t| t.trim_matches(|c: char| matches!(c, '.' | ':' | '[' | ']')))
+        .find(|t| {
+            let mut parts = t.split('@');
+            matches!((parts.next(), parts.next(), parts.next()), (Some(a), Some(d), None) if !a.is_empty() && d.contains('.') && !d.starts_with('.') && !d.ends_with('.'))
+        })
+        .map(str::to_string)
+        .ok_or_else(|| ReadError::Auth("not signed in".into()))
+}
+
+/// One successful Antigravity read of one profile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgyObservation {
+    pub cli_version: String,
+    pub email: String,
+    pub groups: Vec<AgyGroup>,
+}
+
+impl AgyObservation {
+    pub fn key(&self) -> String {
+        agy_key(&self.email)
+    }
+
+    pub fn group(&self, name: &str) -> Option<&AgyGroup> {
+        self.groups.iter().find(|g| g.name == name)
+    }
+
+    /// Values of one group; a group missing from the response has no declared window.
+    pub fn group_values(&self, name: &str) -> UnitValues {
+        self.group(name).map_or(
+            UnitValues {
+                five_hour: Window::absent(),
+                weekly: Window::absent(),
+            },
+            AgyGroup::values,
+        )
+    }
+
+    pub fn profile_read(&self, profile_id: &str, last_relogin_at: Option<Epoch>) -> AgyProfileRead {
+        AgyProfileRead {
+            profile_id: profile_id.to_string(),
+            email: self.email.clone(),
+            last_relogin_at,
+            groups: self
+                .groups
+                .iter()
+                .map(|g| (g.name.clone(), g.windows.clone()))
+                .collect(),
+        }
+    }
+
+    /// Canonical adapter output (the V1 golden "unit JSON"): keys sorted, compact.
+    pub fn doc(&self) -> Value {
+        json!({
+            "provider": "antigravity",
+            "cliVersion": self.cli_version,
+            "email": agy_normalize_email(&self.email),
+            "key": self.key(),
+            "groups": self.groups.iter().map(|g| json!({
+                "name": g.name,
+                "fiveHour": WindowDoc::from(&g.windows.five_hour),
+                "weekly": WindowDoc::from(&g.windows.weekly),
+                "unrecognised": g.windows.unrecognised.iter().map(|(w, win)| json!({
+                    "window": w,
+                    "state": win.state,
+                    "remaining": win.remaining,
+                    "resetsAt": win.resets_at.map(aq_core::contract::rfc3339),
+                })).collect::<Vec<_>>(),
+                "fiveHourRaw": g.five_hour_raw.map(|(f, r)| json!({ "remainingFraction": f, "hasResetTime": r })),
+            })).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// One card of the Antigravity board after Discover (§5.1, T12).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardCard {
+    pub card: AgyCard,
+    pub primary: bool,
+    pub desktop: bool,
+}
+
+/// One card per key (preferred profile's groups). The default login marks the card with its key
+/// as primary; otherwise it is a read-only `Desktop` card of its own.
+pub fn board(
+    default_login: Option<&AgyProfileRead>,
+    profiles: &[AgyProfileRead],
+) -> Vec<BoardCard> {
+    let default_key = default_login.map(|d| agy_key(&d.email));
+    let mut cards: Vec<BoardCard> = agy_cards(profiles)
+        .into_iter()
+        .map(|card| BoardCard {
+            primary: default_key.as_deref() == Some(card.key.as_str()),
+            desktop: false,
+            card,
+        })
+        .collect();
+    if let Some(d) = default_login
+        && !cards.iter().any(|c| c.primary)
+    {
+        let mut card = agy_cards(std::slice::from_ref(d)).remove(0);
+        card.profile_id = "Desktop".into();
+        cards.push(BoardCard {
+            card,
+            primary: false,
+            desktop: true,
+        });
+    }
+    cards
+}
+
+/// Raw output of one read, kept for fixtures (V1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgyRawRead {
+    pub status_stdout: String,
+    pub status_exit: Option<i32>,
+    pub usage_stdout: String,
+    pub usage_exit: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgyRead {
+    pub observation: AgyObservation,
+    pub raw: AgyRawRead,
+    pub binary_id: BinaryId,
+}
+
+/// Runs `agy` for one profile inside the shared job.
+#[derive(Clone)]
+pub struct AgyReader {
+    pub job: Arc<Job>,
+    pub versions: Arc<VersionCache>,
+    pub timeout: Duration,
+}
+
+async fn run(
+    binary: &Path,
+    profile: &Path,
+    args: &[&str],
+    job: &Job,
+) -> Result<(String, Option<i32>), ReadError> {
+    let mut cmd = Command::new(binary);
+    cmd.args(args)
+        .env("USERPROFILE", profile)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let (stdout, code) = job.run_captured(&mut cmd).await?;
+    Ok((String::from_utf8_lossy(&stdout).into_owned(), code))
+}
+
+impl AgyReader {
+    pub fn new(job: Arc<Job>, versions: Arc<VersionCache>) -> Self {
+        Self {
+            job,
+            versions,
+            timeout: TIMEOUT,
+        }
+    }
+
+    /// `login --status` then `usage --json`, bounded by `self.timeout` and `cancel`.
+    pub async fn read(
+        &self,
+        binary: &Path,
+        profile: &Path,
+        cancel: &Cancel,
+    ) -> Result<AgyRead, ReadError> {
+        let work = async {
+            let (version, binary_id) = self.versions.version_of(binary, &self.job, cancel).await?;
+            let (status_stdout, status_exit) =
+                run(binary, profile, &STATUS_ARGS, &self.job).await?;
+            let email = parse_login_status(&status_stdout, status_exit)?;
+            let (usage_stdout, usage_exit) = run(binary, profile, &USAGE_ARGS, &self.job).await?;
+            let groups = match map_usage(&usage_stdout) {
+                Ok(g) => g,
+                Err(e) if usage_exit != Some(0) => {
+                    return Err(match e {
+                        ReadError::Malformed(_) => ReadError::Provider(format!(
+                            "usage exited with {}",
+                            usage_exit.map_or("signal".to_string(), |c| c.to_string())
+                        )),
+                        other => other,
+                    });
+                }
+                Err(e) => return Err(e),
+            };
+            Ok(AgyRead {
+                observation: AgyObservation {
+                    cli_version: version,
+                    email,
+                    groups,
+                },
+                raw: AgyRawRead {
+                    status_stdout,
+                    status_exit,
+                    usage_stdout,
+                    usage_exit,
+                },
+                binary_id,
+            })
+        };
+        tokio::select! {
+            r = tokio::time::timeout(self.timeout, work) => r.unwrap_or(Err(ReadError::Timeout)),
+            () = cancel.cancelled() => Err(ReadError::Cancelled),
+        }
+    }
+}
+
+/// Where an Antigravity profile lives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgyTarget {
+    pub binary: PathBuf,
+    pub profile: PathBuf,
+}

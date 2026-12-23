@@ -1,0 +1,34 @@
+[
+  {
+    "emittedAtMs": 1797995908881,
+    "method": "configWarning",
+    "params": {
+      "details": null,
+      "summary": "<redacted-text>"
+    }
+  },
+  {
+    "emittedAtMs": 1797995908881,
+    "method": "remoteControl/status/changed",
+    "params": {
+      "environmentId": null,
+      "installationId": "redacted-1",
+      "serverName": "<host>",
+      "status": "disabled"
+    }
+  },
+  {
+    "emittedAtMs": 1797995909805,
+    "method": "skills/changed",
+    "params": {}
+  },
+  {
+    "emittedAtMs": 1797995911127,
+    "method": "account/updated",
+    "params": {
+      "authMode": "chatgpt",
+      "planType": "team",
+      "reason": "workspaceRoutingReady"
+    }
+  }
+]

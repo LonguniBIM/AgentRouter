@@ -1,13 +1,113 @@
-//! Provider adapters. M2 fills these in; see SPEC-AI-Quota-5.0 §3 and ADR 0002.
+//! Provider adapters (SPEC 5.1 §3.1, §3.2, §6.2, §6.3; PLAN 5.1 M2).
+//!
+//! - [`codex`]: JSON-RPC 2.0 client for `codex app-server` (`CODEX_HOME` per profile) and the
+//!   mapping of `account/read` / `account/rateLimits/read` onto the `aq-core` validity rules.
+//! - [`agy`]: runner for `agy usage --json` and `agy login --status` (`USERPROFILE` per profile)
+//!   and the mapping of usage groups.
+//! - [`version`]: CLI version capture keyed by the binary id (path + size + mtime).
+//! - [`capabilities`]: the capability matrix data file (§6.3) and the off-only local override.
+//! - [`job`]: the kill-on-close Job Object every child runs in.
+//! - [`refresh`]: drives the `aq-core` refresh coordinator with these adapters.
+//! - [`idle`]: two-read idle confirmation through the adapters (§3.1, §3.2).
+//! - [`sanitize`], [`fixtures`]: V1 fixture sanitization and the fixture → golden mapping.
+//!
+//! M2 is read-only: the Codex client refuses every method outside [`codex::READ_ONLY_METHODS`],
+//! and the `agy` runner only knows `--version`, `usage --json` and `login --status`.
 
-/// Codex: JSON-RPC 2.0 over stdio to `codex app-server`, with `CODEX_HOME` per profile.
-pub mod codex {
-    /// Methods used, in call order.
-    pub const METHODS: [&str; 3] = ["initialize", "account/read", "account/rateLimits/read"];
+pub mod agy;
+pub mod capabilities;
+pub mod codex;
+pub mod fixtures;
+pub mod idle;
+pub mod job;
+pub mod refresh;
+pub mod sanitize;
+pub mod time;
+pub mod version;
+
+use aq_core::freshness::AttemptStatus;
+use std::fmt;
+
+/// Why one read attempt failed. Every variant maps to an `attemptStatus` (§3.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadError {
+    /// The per-unit timeout elapsed (§6.2: Codex 15 s, Antigravity 20 s); the child was killed.
+    Timeout,
+    /// The caller cancelled the read; the child was killed. Never published as a success.
+    Cancelled,
+    /// The CLI could not be started.
+    Spawn(String),
+    /// The CLI exited or reported an error that is not an auth failure.
+    Provider(String),
+    /// The whole response could not be parsed (§3.3: a malformed whole response fails the attempt).
+    Malformed(String),
+    /// Not signed in, or the provider rejected the credentials.
+    Auth(String),
+    /// A method outside the read-only allowlist was requested (programming error, never sent).
+    Refused(String),
 }
 
-/// Antigravity: `agy usage --json` and `agy login --status`, with `USERPROFILE` per profile.
-pub mod antigravity {
-    pub const USAGE_ARGS: [&str; 2] = ["usage", "--json"];
-    pub const STATUS_ARGS: [&str; 2] = ["login", "--status"];
+impl ReadError {
+    pub fn attempt_status(&self) -> AttemptStatus {
+        match self {
+            ReadError::Timeout => AttemptStatus::Timeout,
+            ReadError::Malformed(_) => AttemptStatus::Malformed,
+            ReadError::Auth(_) => AttemptStatus::AuthFailure,
+            ReadError::Cancelled
+            | ReadError::Spawn(_)
+            | ReadError::Provider(_)
+            | ReadError::Refused(_) => AttemptStatus::Error,
+        }
+    }
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReadError::Timeout => write!(f, "timeout"),
+            ReadError::Cancelled => write!(f, "cancelled"),
+            ReadError::Spawn(m) => write!(f, "could not start the CLI: {m}"),
+            ReadError::Provider(m) => write!(f, "provider error: {m}"),
+            ReadError::Malformed(m) => write!(f, "malformed response: {m}"),
+            ReadError::Auth(m) => write!(f, "auth failure: {m}"),
+            ReadError::Refused(m) => write!(f, "refused: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for ReadError {}
+
+/// Cooperative cancellation shared by a caller and its reads (§6.2 "close during a read").
+#[derive(Debug, Clone)]
+pub struct Cancel {
+    tx: std::sync::Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+impl Default for Cancel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Cancel {
+    pub fn new() -> Self {
+        let (tx, _rx) = tokio::sync::watch::channel(false);
+        Self {
+            tx: std::sync::Arc::new(tx),
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.tx.send_replace(true);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        *self.tx.borrow()
+    }
+
+    /// Resolves once [`Cancel::cancel`] has been called.
+    pub async fn cancelled(&self) {
+        let mut rx = self.tx.subscribe();
+        let _ = rx.wait_for(|c| *c).await;
+    }
 }

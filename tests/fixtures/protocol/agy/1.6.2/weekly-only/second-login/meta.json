@@ -1,0 +1,18 @@
+{
+  "binary": "agy.exe",
+  "calls": [
+    "--version",
+    "login --status",
+    "usage --json"
+  ],
+  "capturedAt": "2026-12-23T04:18:26Z",
+  "cli": "agy",
+  "cliVersion": "1.6.2",
+  "loginStatusExit": 0,
+  "redactions": {
+    "email": 1
+  },
+  "shape": "weekly-only",
+  "source": "real",
+  "usageExit": 0
+}

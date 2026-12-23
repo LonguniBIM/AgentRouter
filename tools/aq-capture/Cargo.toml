@@ -1,0 +1,13 @@
+[package]
+name = "aq-capture"
+description = "Read-only V1 fixture capture against the real CLIs: account/read, account/rateLimits/read, agy login --status, agy usage --json. Writes sanitized fixtures only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aq-core.workspace = true
+aq-providers.workspace = true
+serde_json.workspace = true
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time"] }

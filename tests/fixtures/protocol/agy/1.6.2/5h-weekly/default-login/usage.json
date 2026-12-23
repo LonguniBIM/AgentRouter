@@ -1,0 +1,66 @@
+{
+  "command": {
+    "data": {
+      "description": "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.",
+      "groups": [
+        {
+          "buckets": [
+            {
+              "description": "You have hit your weekly limit, it refreshes in 4 days, 21 hours. If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier.",
+              "id": "gemini-weekly",
+              "name": "Weekly Limit Remaining",
+              "remaining_fraction": 0,
+              "reset_time": "2026-12-28T00:57:56Z",
+              "window": "weekly"
+            },
+            {
+              "description": "You have hit your weekly limit, the 5-hour limit does not currently apply. Your weekly limit will fully refresh in 4 days, 21 hours.",
+              "disabled": true,
+              "id": "gemini-5h",
+              "name": "Five Hour Limit Remaining",
+              "remaining_fraction": 0.957975685596466,
+              "window": "5h"
+            }
+          ],
+          "description": "Models within this group: Gemini Neon, Gemini Carbon, Gemini Helium, Gemini Hydrogen, Orchestrator (Neon), Orchestrator (Carbon)",
+          "name": "Gemini Models"
+        },
+        {
+          "buckets": [
+            {
+              "description": "You have hit your 5-hour limit, so the weekly limit does not currently apply. Your 5-hour limit will refresh in 1 hour, 23 minutes.",
+              "id": "3p-weekly",
+              "name": "Weekly Limit Remaining",
+              "remaining_fraction": 0.5,
+              "reset_time": "2026-12-29T23:42:06Z",
+              "window": "weekly"
+            },
+            {
+              "description": "You have hit your 5-hour limit, it will refresh in 1 hour, 23 minutes. If on a supported paid plan, you can use AI credits in the interim.",
+              "id": "3p-5h",
+              "name": "Five Hour Limit Remaining",
+              "remaining_fraction": 0,
+              "reset_time": "2026-12-23T04:42:06Z",
+              "window": "5h"
+            }
+          ],
+          "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+          "name": "Claude and GPT models"
+        }
+      ]
+    },
+    "name": "usage"
+  },
+  "conversation_id": "",
+  "duration_seconds": 0,
+  "num_turns": 0,
+  "response": "Gemini Models\tWeekly Limit Remaining\t0%\t2026-12-28T00:57:56Z\nGemini Models\tFive Hour Limit Remaining\tdisabled\t\nClaude and GPT models\tWeekly Limit Remaining\t50%\t2026-12-29T23:42:06Z\nClaude and GPT models\tFive Hour Limit Remaining\t0%\t2026-12-23T04:42:06Z\n",
+  "status": "SUCCESS",
+  "usage": {
+    "cache_read_tokens": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "total_tokens": 0
+  }
+}
