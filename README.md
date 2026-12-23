@@ -1,10 +1,12 @@
-# AI Quota 5.0
+# AI Quota 5.5
 
 Rust rewrite of AI Quota: a Windows dashboard for Codex and Antigravity quota across many accounts.
 
-- Specification: [SPEC-AI-Quota-5.0.md](SPEC-AI-Quota-5.0.md)
-- Plan and acceptance tests: [PLAN-AI-Quota-5.0.md](PLAN-AI-Quota-5.0.md)
+- Specification (authoritative): [SPEC 5.5](docs/review/SPEC-AI-Quota-5.5-candidate.md), approved through amendments A1–A4 (approval records in [docs/review](docs/review))
+- Plan and acceptance tests: [PLAN 5.5](docs/review/PLAN-AI-Quota-5.5-candidate.md)
+- Progress by milestone: [docs/PROGRESS.md](docs/PROGRESS.md) (M0–M4b done; next: M5 · Accounts)
 - Decisions: [docs/adr](docs/adr)
+- Superseded: [SPEC 5.0](SPEC-AI-Quota-5.0.md), [PLAN 5.0](PLAN-AI-Quota-5.0.md)
 - Previous version, for reference: [SPEC 4.1](SPEC-AI-Quota-4.1.md), [PLAN 4.1](PLAN-AI-Quota-4.1.md)
 
 ## Build
