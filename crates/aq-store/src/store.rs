@@ -1,0 +1,505 @@
+//! Opening `state.db` (SPEC §5.1, §6.6, §6.7 schema policy) and the catalog.
+//!
+//! - No `state.db` and no trace of earlier use: clean install, an empty database is created.
+//! - Any other missing, unreadable or corrupt `state.db`, or a failed integrity check: state
+//!   loss. Nothing is recreated; the caller runs §6.7 Recovery.
+//! - A different major, or `min_writer_minor` above this build's minor: read-only.
+
+use crate::journal::Journal;
+use crate::lock::WriterLock;
+use crate::paths::DataRoot;
+use crate::schema::{self, SchemaVersion};
+use crate::{Error, Result};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use std::time::Duration;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadOnlyReason {
+    /// Schema major differs from this build's (§6.7).
+    OtherMajor { found: SchemaVersion },
+    /// `meta.min_writer_minor` is above this build's minor (§6.7).
+    WriterMinor { min_writer_minor: u32 },
+    /// Opened by a reader (CLI, shim) or without the writer lock.
+    NotWriter,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Access {
+    ReadWrite,
+    ReadOnly(ReadOnlyReason),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecoveryTrigger {
+    /// `state.db` missing although the data root shows earlier use.
+    Missing,
+    /// `state.db` cannot be opened or is not a database.
+    Unreadable(String),
+    /// `PRAGMA integrity_check` did not return `ok`.
+    IntegrityFailed(String),
+}
+
+#[derive(Debug)]
+pub enum OpenOutcome {
+    Opened(Store),
+    /// §6.7 Recovery is required; nothing was created or changed.
+    RecoveryRequired(RecoveryTrigger),
+    /// `activation.json` is present and not `done` (§6.7 restart safety): the caller either
+    /// owns and resumes it, or stays read-only.
+    JournalPending(Journal),
+}
+
+pub struct Store {
+    conn: Connection,
+    access: Access,
+    found: SchemaVersion,
+    root: DataRoot,
+    producer_epoch: Option<i64>,
+}
+
+impl std::fmt::Debug for Store {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Store")
+            .field("access", &self.access)
+            .field("found", &self.found)
+            .finish()
+    }
+}
+
+fn configure(conn: &Connection) -> rusqlite::Result<()> {
+    conn.busy_timeout(Duration::from_secs(2))?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(())
+}
+
+pub fn integrity_check(conn: &Connection) -> rusqlite::Result<String> {
+    let mut stmt = conn.prepare("PRAGMA integrity_check")?;
+    let rows: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows.join("; "))
+}
+
+impl Store {
+    /// Open as the writer. `build` is this build's schema (tests pass older or newer builds).
+    pub fn open_writer(
+        root: &DataRoot,
+        writer: &WriterLock,
+        build: SchemaVersion,
+        now: i64,
+    ) -> Result<OpenOutcome> {
+        if let Some(j) = Journal::read(root)?
+            && !j.is_done()
+        {
+            return Ok(OpenOutcome::JournalPending(j));
+        }
+        Self::open_writer_ignoring_journal(root, writer, build, now)
+    }
+
+    /// Open as the writer without the journal check. Used by the owner of a journal
+    /// (activation steps 3–6, recovery R9–R10) and by blocked mode.
+    pub fn open_writer_ignoring_journal(
+        root: &DataRoot,
+        writer: &WriterLock,
+        build: SchemaVersion,
+        now: i64,
+    ) -> Result<OpenOutcome> {
+        let path = root.state_db();
+        if !path.exists() {
+            if root.shows_earlier_use() {
+                return Ok(OpenOutcome::RecoveryRequired(RecoveryTrigger::Missing));
+            }
+            let conn = Connection::open(&path)?;
+            configure(&conn)?;
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            let tx = conn.unchecked_transaction()?;
+            schema::create(&tx, now, "ok")?;
+            tx.commit()?;
+            return Ok(OpenOutcome::Opened(Store {
+                conn,
+                access: Access::ReadWrite,
+                found: schema::BUILD_SCHEMA,
+                root: root.clone(),
+                producer_epoch: Some(writer.producer_epoch),
+            }));
+        }
+        let conn = match Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                return Ok(OpenOutcome::RecoveryRequired(RecoveryTrigger::Unreadable(
+                    e.to_string(),
+                )));
+            }
+        };
+        let found = match conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)) {
+            Ok(v) => SchemaVersion::from_user_version(v),
+            Err(e) => {
+                return Ok(OpenOutcome::RecoveryRequired(RecoveryTrigger::Unreadable(
+                    e.to_string(),
+                )));
+            }
+        };
+        if found.major != build.major {
+            drop(conn);
+            return Self::reopen_read_only(root, found, ReadOnlyReason::OtherMajor { found });
+        }
+        match integrity_check(&conn) {
+            Ok(s) if s == "ok" => {}
+            Ok(s) => {
+                return Ok(OpenOutcome::RecoveryRequired(
+                    RecoveryTrigger::IntegrityFailed(s),
+                ));
+            }
+            Err(e) => {
+                return Ok(OpenOutcome::RecoveryRequired(
+                    RecoveryTrigger::IntegrityFailed(e.to_string()),
+                ));
+            }
+        }
+        configure(&conn)?;
+        let min_writer_minor: u32 =
+            conn.query_row("SELECT min_writer_minor FROM meta WHERE id = 1", [], |r| {
+                r.get(0)
+            })?;
+        if build.minor < min_writer_minor {
+            drop(conn);
+            return Self::reopen_read_only(
+                root,
+                found,
+                ReadOnlyReason::WriterMinor { min_writer_minor },
+            );
+        }
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        Ok(OpenOutcome::Opened(Store {
+            conn,
+            access: Access::ReadWrite,
+            found,
+            root: root.clone(),
+            producer_epoch: Some(writer.producer_epoch),
+        }))
+    }
+
+    fn reopen_read_only(
+        root: &DataRoot,
+        found: SchemaVersion,
+        reason: ReadOnlyReason,
+    ) -> Result<OpenOutcome> {
+        let conn = Connection::open_with_flags(
+            root.state_db(),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(2))?;
+        Ok(OpenOutcome::Opened(Store {
+            conn,
+            access: Access::ReadOnly(reason),
+            found,
+            root: root.clone(),
+            producer_epoch: None,
+        }))
+    }
+
+    /// Open read-only, as the CLI and the shim do. Never creates anything.
+    pub fn open_reader(root: &DataRoot, build: SchemaVersion) -> Result<Store> {
+        let conn = Connection::open_with_flags(
+            root.state_db(),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(2))?;
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let found = SchemaVersion::from_user_version(v);
+        let reason = if found.major != build.major {
+            ReadOnlyReason::OtherMajor { found }
+        } else {
+            ReadOnlyReason::NotWriter
+        };
+        Ok(Store {
+            conn,
+            access: Access::ReadOnly(reason),
+            found,
+            root: root.clone(),
+            producer_epoch: None,
+        })
+    }
+
+    pub fn conn(&self) -> &Connection {
+        &self.conn
+    }
+    pub fn access(&self) -> &Access {
+        &self.access
+    }
+    pub fn found_schema(&self) -> SchemaVersion {
+        self.found
+    }
+    pub fn root(&self) -> &DataRoot {
+        &self.root
+    }
+    pub fn producer_epoch(&self) -> Option<i64> {
+        self.producer_epoch
+    }
+    pub fn is_writable(&self) -> bool {
+        self.access == Access::ReadWrite
+    }
+
+    pub(crate) fn require_writer(&self) -> Result<()> {
+        match &self.access {
+            Access::ReadWrite => Ok(()),
+            Access::ReadOnly(r) => Err(Error::ReadOnly(format!("{r:?}"))),
+        }
+    }
+
+    pub fn integrity_check(&self) -> Result<String> {
+        Ok(integrity_check(&self.conn)?)
+    }
+
+    pub fn into_conn(self) -> Connection {
+        self.conn
+    }
+
+    // --- meta and catalog -------------------------------------------------------------
+
+    pub fn gates(&self) -> Result<Gates> {
+        Ok(self.conn.query_row(
+            "SELECT m.recovery_state, m.reset_withheld, c.automation_suspended, c.revision,
+                    m.min_writer_minor
+             FROM meta m, catalog c WHERE m.id = 1 AND c.id = 1",
+            [],
+            |r| {
+                Ok(Gates {
+                    recovery_ok: r.get::<_, String>(0)? == "ok",
+                    reset_withheld: r.get::<_, i64>(1)? != 0,
+                    automation_suspended: r.get::<_, i64>(2)? != 0,
+                    catalog_revision: r.get::<_, i64>(3)? as u64,
+                    min_writer_minor: r.get::<_, i64>(4)? as u32,
+                })
+            },
+        )?)
+    }
+
+    /// §5.8 step 13: the user acknowledges that earlier reset and wake outcomes are unknown.
+    /// Clears only `reset_withheld`; paused wake units still need their own re-enable (W8).
+    pub fn acknowledge_state_loss(&self) -> Result<()> {
+        self.require_writer()?;
+        self.conn
+            .execute("UPDATE meta SET reset_withheld = 0 WHERE id = 1", [])?;
+        Ok(())
+    }
+
+    /// Activation step 3 and recovery R9 (§6.7, OD-3): in one transaction, suspend automation,
+    /// clear the shim target, and turn every auto-switch and wake opt-in off. Idempotent.
+    pub fn suspend_automation(&self, now: i64) -> Result<()> {
+        self.require_writer()?;
+        suspend_automation(&self.conn, now)
+    }
+
+    // --- catalog ---------------------------------------------------------------------
+
+    /// Add a catalog account. A managed account gets generation `g1`, promoted. Every unit
+    /// gets its `wake_gate` row, `open` (§5.6 W3). Increments `catalog.revision`.
+    pub fn add_account(&self, a: &NewAccount, now: i64) -> Result<()> {
+        self.require_writer()?;
+        crate::paths::validate_id(&a.id)?;
+        if let Some(p) = &a.external_path {
+            self.root.validate_external_dir(std::path::Path::new(p))?;
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let managed = a.external_path.is_none();
+        tx.execute(
+            "INSERT INTO account (id, provider, kind, stable_identity, label, external_path,
+                                  active_generation, hidden, nickname, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, NULL, ?8, ?8)",
+            params![
+                a.id,
+                a.provider,
+                if managed { "managed" } else { "external" },
+                a.stable_identity,
+                a.label,
+                a.external_path,
+                if managed { Some(1) } else { None },
+                now
+            ],
+        )?;
+        if managed {
+            tx.execute(
+                "INSERT INTO generation (account_id, n, promoted_at, created_at, updated_at)
+                 VALUES (?1, 1, ?2, ?2, ?2)",
+                params![a.id, now],
+            )?;
+        }
+        for g in &a.groups {
+            tx.execute(
+                "INSERT INTO wake_gate (unit, grp, state, updated_at) VALUES (?1, ?2, 'open', ?3)",
+                params![a.id, g, now],
+            )?;
+        }
+        tx.execute(
+            "UPDATE catalog SET revision = revision + 1 WHERE id = 1",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn account(&self, id: &str) -> Result<AccountRow> {
+        crate::paths::validate_id(id)?;
+        self.conn
+            .query_row(
+                "SELECT id, provider, kind, stable_identity, label, external_path,
+                        active_generation, hidden, nickname, updated_at
+                 FROM account WHERE id = ?1",
+                [id],
+                AccountRow::from_row,
+            )
+            .optional()?
+            .ok_or_else(|| Error::UnknownId(id.to_string()))
+    }
+
+    pub fn accounts(&self) -> Result<Vec<AccountRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, provider, kind, stable_identity, label, external_path,
+                    active_generation, hidden, nickname, updated_at
+             FROM account ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], AccountRow::from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Rename (§2 card menu). The text is stored exactly as given: no normalization (V2).
+    /// `None` restores the default name. An unknown id changes nothing. A display change:
+    /// `catalog.revision` is not incremented (Q7, Owner decision).
+    pub fn set_nickname(&self, id: &str, nickname: Option<&str>, now: i64) -> Result<()> {
+        self.require_writer()?;
+        crate::paths::validate_id(id)?;
+        let n = self.conn.execute(
+            "UPDATE account SET nickname = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, nickname, now],
+        )?;
+        if n != 1 {
+            return Err(Error::UnknownId(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Hide or restore (§5.5). A display change: `catalog.revision` is not incremented, so
+    /// no published unit goes stale (Q7, Owner decision). Only structural changes (add or
+    /// remove an account, re-login, recovery) increment it.
+    pub fn set_hidden(&self, id: &str, hidden: bool, now: i64) -> Result<()> {
+        self.require_writer()?;
+        crate::paths::validate_id(id)?;
+        let n = self.conn.execute(
+            "UPDATE account SET hidden = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, hidden as i64, now],
+        )?;
+        if n != 1 {
+            return Err(Error::UnknownId(id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Set an opt-in (auto-switch or wake) for a unit.
+    pub fn set_optin(
+        &self,
+        unit: &str,
+        grp: &str,
+        kind: &str,
+        enabled: bool,
+        now: i64,
+    ) -> Result<()> {
+        self.require_writer()?;
+        self.account(unit)?;
+        self.conn.execute(
+            "INSERT INTO optin (unit, grp, kind, enabled, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (unit, grp, kind) DO UPDATE SET enabled = ?4, updated_at = ?5",
+            params![unit, grp, kind, enabled as i64, now],
+        )?;
+        Ok(())
+    }
+
+    pub fn optin(&self, unit: &str, grp: &str, kind: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT enabled FROM optin WHERE unit = ?1 AND grp = ?2 AND kind = ?3",
+                params![unit, grp, kind],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()?
+            .unwrap_or(0)
+            != 0)
+    }
+
+    /// The managed generation directory of an account (§6.4), validated.
+    pub fn generation_dir(&self, id: &str, n: u32) -> Result<std::path::PathBuf> {
+        let a = self.account(id)?;
+        Ok(self.root.managed_generation_dir(&a.provider, id, n)?)
+    }
+}
+
+pub(crate) fn suspend_automation(conn: &Connection, now: i64) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE catalog SET automation_suspended = 1 WHERE id = 1",
+        [],
+    )?;
+    tx.execute("DELETE FROM shim_target", [])?;
+    tx.execute(
+        "UPDATE optin SET enabled = 0, updated_at = ?1 WHERE enabled <> 0",
+        [now],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gates {
+    pub recovery_ok: bool,
+    pub reset_withheld: bool,
+    pub automation_suspended: bool,
+    pub catalog_revision: u64,
+    pub min_writer_minor: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewAccount {
+    pub id: String,
+    pub provider: String,
+    pub stable_identity: String,
+    pub label: String,
+    /// `Some` for a registered (external) profile.
+    pub external_path: Option<String>,
+    /// Units: `[""]` for Codex; the model groups for Antigravity.
+    pub groups: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccountRow {
+    pub id: String,
+    pub provider: String,
+    pub kind: String,
+    pub stable_identity: String,
+    pub label: String,
+    pub external_path: Option<String>,
+    pub active_generation: Option<u32>,
+    pub hidden: bool,
+    pub nickname: Option<String>,
+    pub updated_at: i64,
+}
+
+impl AccountRow {
+    fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AccountRow> {
+        Ok(AccountRow {
+            id: r.get(0)?,
+            provider: r.get(1)?,
+            kind: r.get(2)?,
+            stable_identity: r.get(3)?,
+            label: r.get(4)?,
+            external_path: r.get(5)?,
+            active_generation: r.get(6)?,
+            hidden: r.get::<_, i64>(7)? != 0,
+            nickname: r.get(8)?,
+            updated_at: r.get(9)?,
+        })
+    }
+}
