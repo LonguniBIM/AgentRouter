@@ -1,8 +1,24 @@
 [package]
 name = "aq-store"
-description = "Settings, account catalog, snapshot cache, history and action log (SPEC §6)."
+description = "Data root, writer lock, settings, state.db, published unit state, backups, activation journal, recovery (SPEC §6)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Test-only: lets a test drop one pre-load check to prove R7b's constraints catch it (T53).
+test-hooks = []
+
+[dependencies]
+aq-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_Security", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"
+aq-store = { path = ".", features = ["test-hooks"] }
