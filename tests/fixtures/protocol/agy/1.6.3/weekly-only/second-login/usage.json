@@ -1,0 +1,35 @@
+{
+  "command": {
+    "data": {
+      "description": "Within each group, models share a weekly limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. Your weekly limit is tied directly to your individual tier.",
+      "groups": [
+        {
+          "buckets": [
+            {
+              "id": "gemini-weekly",
+              "name": "Weekly Limit Remaining",
+              "remaining_fraction": 1,
+              "reset_time": "2026-12-30T14:26:45Z",
+              "window": "weekly"
+            }
+          ],
+          "description": "Models within this group: Gemini Helium, Gemini Hydrogen",
+          "name": "Gemini Models"
+        }
+      ]
+    },
+    "name": "usage"
+  },
+  "conversation_id": "",
+  "duration_seconds": 0,
+  "num_turns": 0,
+  "response": "Gemini Models\tWeekly Limit Remaining\t100%\t2026-12-30T14:26:45Z\n",
+  "status": "SUCCESS",
+  "usage": {
+    "cache_read_tokens": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "total_tokens": 0
+  }
+}

@@ -74,12 +74,12 @@ pub async fn agy_two_read(
     gap: Duration,
     cancel: &Cancel,
 ) -> Result<AgyIdleProbe, ReadError> {
-    let first = reader.read(&target.binary, &target.profile, cancel).await?;
+    let first = reader.read(target, cancel).await?;
     tokio::select! {
         () = tokio::time::sleep(gap) => {}
         () = cancel.cancelled() => return Err(ReadError::Cancelled),
     }
-    let second = reader.read(&target.binary, &target.profile, cancel).await?;
+    let second = reader.read(target, cancel).await?;
     let comparable =
         first.binary_id == second.binary_id && first.observation.key() == second.observation.key();
     let read = |r: &AgyRead| {

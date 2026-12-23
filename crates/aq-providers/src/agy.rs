@@ -1,10 +1,12 @@
-//! Antigravity adapter (SPEC 5.1 §3.2): `agy login --status` and `agy usage --json`, with
-//! `USERPROFILE` = the profile directory.
+//! Antigravity adapter (SPEC 5.4 §3.2): `agy login --status` and `agy usage --json`, in one of
+//! exactly two kinds of run ([`AgyRun`]): the default login, or an isolated profile. Every read is
+//! an identity bracket: status → usage → status.
 //!
 //! The declared windows of a group are exactly the `window` values present in the current
 //! response; nothing is inferred from the version, the plan or earlier reads. The response shape
 //! (weekly-only or 5h + weekly) is therefore never derived from the CLI version.
 
+use crate::capabilities::Matrix;
 use crate::job::Job;
 use crate::version::VersionCache;
 use crate::{Cancel, ReadError};
@@ -24,6 +26,10 @@ use std::time::Duration;
 use tokio::process::Command;
 
 pub const USAGE_ARGS: [&str; 2] = ["usage", "--json"];
+pub const LOGIN_ARGS: [&str; 1] = ["login"];
+/// Makes `agy` keep its login in a file under `USERPROFILE` (V10). Set for profile runs only and
+/// removed for the default login, even when the app itself inherited it.
+pub const ISOLATION_VAR: &str = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 pub const STATUS_ARGS: [&str; 2] = ["login", "--status"];
 /// Per-unit read timeout (§6.2).
 pub const TIMEOUT: Duration = Duration::from_secs(20);
@@ -278,6 +284,68 @@ pub struct AgyRawRead {
     pub status_exit: Option<i32>,
     pub usage_stdout: String,
     pub usage_exit: Option<i32>,
+    /// The second `login --status` of the bracket.
+    pub status_after_stdout: String,
+}
+
+/// The two kinds of `agy` run (§3.2, A2), and no other.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AgyRun {
+    /// The shared default login: the user's home as `USERPROFILE`, the variable removed.
+    DefaultLogin { home: PathBuf },
+    /// A managed or registered profile: its directory as `USERPROFILE`, the variable `=true`.
+    Profile { dir: PathBuf },
+}
+
+impl AgyRun {
+    pub fn dir(&self) -> &Path {
+        match self {
+            AgyRun::DefaultLogin { home } => home,
+            AgyRun::Profile { dir } => dir,
+        }
+    }
+
+    /// The child command with the environment of this kind of run.
+    pub fn command(&self, binary: &Path, args: &[&str]) -> Command {
+        let mut cmd = Command::new(binary);
+        cmd.args(args).env("USERPROFILE", self.dir());
+        match self {
+            AgyRun::DefaultLogin { .. } => cmd.env_remove(ISOLATION_VAR),
+            AgyRun::Profile { .. } => cmd.env(ISOLATION_VAR, "true"),
+        };
+        cmd
+    }
+}
+
+/// What to read: a binary, a kind of run, and the key bound to a profile (§5.3).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AgyTarget {
+    pub binary: PathBuf,
+    pub run: AgyRun,
+    /// `Some` for a profile whose key is bound; a read of another identity is discarded.
+    pub bound_key: Option<String>,
+}
+
+impl AgyTarget {
+    pub fn default_login(binary: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
+        Self {
+            binary: binary.into(),
+            run: AgyRun::DefaultLogin { home: home.into() },
+            bound_key: None,
+        }
+    }
+
+    pub fn profile(
+        binary: impl Into<PathBuf>,
+        dir: impl Into<PathBuf>,
+        bound_key: Option<String>,
+    ) -> Self {
+        Self {
+            binary: binary.into(),
+            run: AgyRun::Profile { dir: dir.into() },
+            bound_key,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -293,18 +361,18 @@ pub struct AgyReader {
     pub job: Arc<Job>,
     pub versions: Arc<VersionCache>,
     pub timeout: Duration,
+    /// Decides which versions may run a profile (§6.3 `loginIsolation`).
+    pub matrix: Arc<Matrix>,
 }
 
 async fn run(
     binary: &Path,
-    profile: &Path,
+    kind: &AgyRun,
     args: &[&str],
     job: &Job,
 ) -> Result<(String, Option<i32>), ReadError> {
-    let mut cmd = Command::new(binary);
-    cmd.args(args)
-        .env("USERPROFILE", profile)
-        .stdin(Stdio::null())
+    let mut cmd = kind.command(binary, args);
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let (stdout, code) = job.run_captured(&mut cmd).await?;
@@ -317,22 +385,36 @@ impl AgyReader {
             job,
             versions,
             timeout: TIMEOUT,
+            matrix: Arc::new(Matrix::builtin()),
         }
     }
 
-    /// `login --status` then `usage --json`, bounded by `self.timeout` and `cancel`.
-    pub async fn read(
-        &self,
-        binary: &Path,
-        profile: &Path,
-        cancel: &Cancel,
-    ) -> Result<AgyRead, ReadError> {
+    /// Runs one bracketed read bounded by `self.timeout` and `cancel`.
+    pub async fn read(&self, target: &AgyTarget, cancel: &Cancel) -> Result<AgyRead, ReadError> {
+        let AgyTarget {
+            binary,
+            run: kind,
+            bound_key,
+        } = target;
         let work = async {
             let (version, binary_id) = self.versions.version_of(binary, &self.job, cancel).await?;
-            let (status_stdout, status_exit) =
-                run(binary, profile, &STATUS_ARGS, &self.job).await?;
+            if matches!(kind, AgyRun::Profile { .. }) && !self.matrix.isolation_verified(&version) {
+                return Err(ReadError::IsolationUnverified(version));
+            }
+            let (status_stdout, status_exit) = run(binary, kind, &STATUS_ARGS, &self.job).await?;
             let email = parse_login_status(&status_stdout, status_exit)?;
-            let (usage_stdout, usage_exit) = run(binary, profile, &USAGE_ARGS, &self.job).await?;
+            let key = agy_key(&email);
+            if bound_key.as_ref().is_some_and(|b| *b != key) {
+                return Err(ReadError::IdentityChanged);
+            }
+            let (usage_stdout, usage_exit) = run(binary, kind, &USAGE_ARGS, &self.job).await?;
+            let (status_after_stdout, after_exit) =
+                run(binary, kind, &STATUS_ARGS, &self.job).await?;
+            // Signed out in between is a different identity too.
+            match parse_login_status(&status_after_stdout, after_exit) {
+                Ok(e) if agy_key(&e) == key => {}
+                _ => return Err(ReadError::IdentityChanged),
+            }
             let groups = match map_usage(&usage_stdout) {
                 Ok(g) => g,
                 Err(e) if usage_exit != Some(0) => {
@@ -357,6 +439,7 @@ impl AgyReader {
                     status_exit,
                     usage_stdout,
                     usage_exit,
+                    status_after_stdout,
                 },
                 binary_id,
             })
@@ -366,11 +449,4 @@ impl AgyReader {
             () = cancel.cancelled() => Err(ReadError::Cancelled),
         }
     }
-}
-
-/// Where an Antigravity profile lives.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgyTarget {
-    pub binary: PathBuf,
-    pub profile: PathBuf,
 }

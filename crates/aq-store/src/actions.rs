@@ -413,6 +413,17 @@ impl Store {
         )?)
     }
 
+    /// Quarantined resets waiting for Acknowledge: (action id, unit).
+    pub fn quarantined_resets(&self) -> Result<Vec<(String, String)>> {
+        let mut s = self.conn().prepare(
+            "SELECT id, unit FROM action WHERE kind = 'reset' AND state = 'quarantined' ORDER BY id",
+        )?;
+        let v = s
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(v)
+    }
+
     /// Rows that hold activation step 4: `claimed` or `dispatched`, or a reset `quarantined`.
     pub fn non_terminal_actions(&self) -> Result<Vec<String>> {
         let mut s = self.conn().prepare(

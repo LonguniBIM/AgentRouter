@@ -43,9 +43,26 @@
       "shimWraps": false,
       "reset": false,
       "resetReplaySupported": false,
+      "loginIsolation": "not_isolated",
       "wakeCompletionSignal": null,
       "gates": { "read": "V1", "idle": "V5", "wake": "V5 (Gemini only)" },
       "evidence": "C07, C08b; V1 fixtures tests/fixtures/protocol/agy/1.6.2"
+    },
+    {
+      "cli": "agy",
+      "channel": "standalone",
+      "version": "1.6.3",
+      "read": true,
+      "readVerified": true,
+      "idle": false,
+      "wake": false,
+      "shimWraps": false,
+      "reset": false,
+      "resetReplaySupported": false,
+      "loginIsolation": "verified",
+      "wakeCompletionSignal": null,
+      "gates": { "read": "V1", "idle": "V5", "wake": "V5 (Gemini only)", "loginIsolation": "V10" },
+      "evidence": "V10 PASS (docs/review/evidence/V10-result.md); V1 fixtures tests/fixtures/protocol/agy/1.6.3"
     }
   ]
 }

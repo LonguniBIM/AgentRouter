@@ -105,6 +105,32 @@ fn golden_read() {
     check("read.recovery.json", &stdout_bytes(&recovery));
 }
 
+/// Amendment A2: the two attempt statuses of the identity bracket. Existing files are unchanged.
+#[test]
+fn golden_read_attempt_statuses() {
+    let agy = |status: AttemptStatus, reason: &str| UnitDoc {
+        account_ref: "agy-ext1".into(),
+        provider: Provider::Antigravity,
+        group: Some("Gemini Models".into()),
+        label: "Ext 1".into(),
+        profile: ProfileKind::External,
+        stale_reason: Some(reason.into()),
+        attempt_status: Some(status),
+        cli_version: Some("1.6.3".into()),
+        ..unit_doc(false)
+    };
+    let doc = ReadDoc {
+        schema_version: SCHEMA_VERSION,
+        generated_at: rfc3339(T0 + 310),
+        recovery_state: "ok".into(),
+        units: vec![
+            agy(AttemptStatus::IsolationUnverified, "attempt_failed"),
+            agy(AttemptStatus::IdentityChanged, "attempt_failed"),
+        ],
+    };
+    check("read.attempt-statuses.json", &stdout_bytes(&doc));
+}
+
 #[test]
 fn golden_pick() {
     let doc = PickDoc {

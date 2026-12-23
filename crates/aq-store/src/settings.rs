@@ -30,6 +30,8 @@ pub struct Settings {
     pub sort: String,
     /// Pinned account ids, in pin order.
     pub pins: Vec<String>,
+    /// Optional toasts on a recommendation change (§2 Tray). Off by default.
+    pub toasts: bool,
 }
 
 impl Default for Settings {
@@ -48,6 +50,7 @@ impl Default for Settings {
             antigravity_group: "gemini".into(),
             sort: "default".into(),
             pins: Vec::new(),
+            toasts: false,
         }
     }
 }

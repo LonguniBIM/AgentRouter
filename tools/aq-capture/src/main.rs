@@ -3,7 +3,13 @@
 //! ```text
 //! aq-capture codex --binary <codex.exe> --codex-home <dir> --fixtures <dir> --name <name> [--two-read]
 //! aq-capture agy   --binary <agy.exe>   --profile <dir>    --fixtures <dir> --name <name> [--two-read]
+//! aq-capture agy   --binary <agy.exe>   --default-login    --fixtures <dir> --name <name> [--two-read]
 //! ```
+//!
+//! `agy` has two kinds of run (SPEC 5.4 §3.2): `--profile` sets `USERPROFILE` to the directory and
+//! `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`, and is refused on a version that is not
+//! isolation-verified (only `--version` was run then); `--default-login` keeps the real
+//! `USERPROFILE` and removes the variable. A profile directory equal to the real home is refused.
 //!
 //! Calls only `--version`, `app-server` with `initialize` / `account/read` (`refreshToken: false`)
 //! / `account/rateLimits/read`, `agy login --status` and `agy usage --json` (the Codex client
@@ -11,7 +17,7 @@
 //! and the written files are checked again; on any finding the fixture directory is removed and
 //! the tool exits 1. It prints one sanitized JSON summary line for the run record.
 
-use aq_providers::agy::{AgyRead, AgyReader, AgyTarget};
+use aq_providers::agy::{AgyRead, AgyReader, AgyRun, AgyTarget, ISOLATION_VAR};
 use aq_providers::codex::{CodexRead, CodexReader, CodexTarget};
 use aq_providers::fixtures::{self, golden_bytes};
 use aq_providers::idle::{CODEX_MIN_GAP, agy_two_read, codex_two_read};
@@ -32,11 +38,12 @@ struct Args {
     fixtures: PathBuf,
     name: String,
     two_read: bool,
+    default_login: bool,
 }
 
 fn usage() -> ! {
     eprintln!(
-        "usage: aq-capture codex|agy --binary <exe> --codex-home|--profile <dir> --fixtures <dir> --name <name> [--two-read]"
+        "usage: aq-capture codex|agy --binary <exe> --codex-home|--profile <dir> (agy: or --default-login) --fixtures <dir> --name <name> [--two-read]"
     );
     std::process::exit(2)
 }
@@ -46,6 +53,7 @@ fn parse() -> Args {
     let cli = it.next().unwrap_or_else(|| usage());
     let (mut binary, mut profile, mut fixtures, mut name, mut two_read) =
         (None, None, None, None, false);
+    let mut default_login = false;
     while let Some(a) = it.next() {
         match a.as_str() {
             "--binary" => binary = it.next().map(PathBuf::from),
@@ -53,6 +61,7 @@ fn parse() -> Args {
             "--fixtures" => fixtures = it.next().map(PathBuf::from),
             "--name" => name = it.next(),
             "--two-read" => two_read = true,
+            "--default-login" => default_login = true,
             _ => usage(),
         }
     }
@@ -67,6 +76,19 @@ fn parse() -> Args {
     if cli != "codex" && cli != "agy" {
         usage();
     }
+    let real_home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+    if default_login {
+        if cli != "agy" || profile.is_some() {
+            usage();
+        }
+        profile = real_home;
+    } else if cli == "agy"
+        && let (Some(p), Some(h)) = (&profile, &real_home)
+        && std::fs::canonicalize(p).ok() == std::fs::canonicalize(h).ok()
+    {
+        eprintln!("--profile is the real USERPROFILE: use --default-login");
+        std::process::exit(2);
+    }
     Args {
         cli,
         binary: binary.unwrap_or_else(|| usage()),
@@ -74,6 +96,7 @@ fn parse() -> Args {
         fixtures: fixtures.unwrap_or_else(|| usage()),
         name,
         two_read,
+        default_login,
     }
 }
 
@@ -190,9 +213,10 @@ fn capture_codex(a: &Args, rt: &tokio::runtime::Runtime, job: Arc<Job>) {
 
 fn capture_agy(a: &Args, rt: &tokio::runtime::Runtime, job: Arc<Job>) {
     let reader = AgyReader::new(job, Arc::new(VersionCache::new()));
-    let target = AgyTarget {
-        binary: a.binary.clone(),
-        profile: a.profile.clone(),
+    let target = if a.default_login {
+        AgyTarget::default_login(&a.binary, &a.profile)
+    } else {
+        AgyTarget::profile(&a.binary, &a.profile, None)
     };
     let t0 = Instant::now();
     let (read, second, verdicts): (AgyRead, Option<AgyRead>, Option<Value>) = if a.two_read {
@@ -229,7 +253,7 @@ fn capture_agy(a: &Args, rt: &tokio::runtime::Runtime, job: Arc<Job>) {
         (first.first, Some(first.second), Some(Value::from(v)))
     } else {
         let r = rt
-            .block_on(reader.read(&a.binary, &a.profile, &Cancel::new()))
+            .block_on(reader.read(&target, &Cancel::new()))
             .unwrap_or_else(|e| fail("agy", &e, t0.elapsed().as_millis()));
         (r, None, None)
     };
@@ -270,7 +294,11 @@ fn capture_agy(a: &Args, rt: &tokio::runtime::Runtime, job: Arc<Job>) {
             "loginStatusExit": read.raw.status_exit,
             "usageExit": read.raw.usage_exit,
             "capturedAt": aq_core::contract::rfc3339(now_epoch()),
-            "calls": ["--version", "login --status", "usage --json"],
+            "run": match &target.run {
+                AgyRun::DefaultLogin { .. } => json!({ "kind": "default-login", "removed": ISOLATION_VAR }),
+                AgyRun::Profile { .. } => json!({ "kind": "profile", "set": format!("{ISOLATION_VAR}=true") }),
+            },
+            "calls": ["--version", "login --status", "usage --json", "login --status"],
             "redactions": s.report,
         }),
     );

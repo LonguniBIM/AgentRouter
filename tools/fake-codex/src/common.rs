@@ -77,7 +77,9 @@ pub fn log(dir: Option<&Path>, name: &str, mut event: Value) {
         .append(true)
         .open(dir.join(name))
     {
-        let _ = writeln!(f, "{event}");
+        // One write for the whole line: `writeln!` would write it in pieces, and a process killed
+        // in between would spoil the next process's line too.
+        let _ = f.write_all(format!("{event}\n").as_bytes());
     }
 }
 

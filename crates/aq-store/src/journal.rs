@@ -112,6 +112,14 @@ pub struct Built {
     pub logical_digest: String,
 }
 
+/// One use of Try again (D20): when, and which step had blocked for which reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Retry {
+    pub at: i64,
+    pub step: RStep,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Journal {
@@ -147,6 +155,9 @@ pub struct Journal {
     pub transformed: Option<Transformed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub built: Option<Built>,
+    /// D20: every block the user left with Try again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retries: Vec<Retry>,
 }
 
 impl Journal {
@@ -168,6 +179,7 @@ impl Journal {
             choice: None,
             transformed: None,
             built: None,
+            retries: vec![],
         }
     }
 
@@ -189,6 +201,7 @@ impl Journal {
             choice: None,
             transformed: None,
             built: None,
+            retries: vec![],
         }
     }
 

@@ -11,3 +11,6 @@ aq-core.workspace = true
 aq-providers.workspace = true
 serde_json.workspace = true
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time"] }
+
+[dev-dependencies]
+aq-app = { workspace = true, features = ["testkit"] }

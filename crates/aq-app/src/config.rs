@@ -1,0 +1,82 @@
+//! Where everything is: the data root, the CLIs, the default logins. Tests replace every path;
+//! production reads them from the environment.
+
+use aq_providers::capabilities::{Cli, Matrix};
+use aq_store::DataRoot;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub root: DataRoot,
+    /// `None` = the CLI was not found.
+    pub codex: Option<PathBuf>,
+    pub agy: Option<PathBuf>,
+    /// Default Codex login (`~/.codex`), read-only.
+    pub codex_home: PathBuf,
+    /// The real `USERPROFILE`, for the default Antigravity login.
+    pub user_home: PathBuf,
+    pub matrix: Arc<Matrix>,
+    pub codex_timeout: Duration,
+    pub agy_timeout: Duration,
+    /// Login timeout (§5.3).
+    pub login_timeout: Duration,
+}
+
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn on_path(exe: &str, skip_under: &Path) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        // The data root holds our own `bin\codex.exe` shim (v0.2): never a real CLI.
+        .filter(|d| !d.starts_with(skip_under))
+        .map(|d| d.join(exe))
+        .find(|p| p.is_file())
+}
+
+impl Config {
+    /// Paths of this user, with overrides for development and tests: `AQ_DATA_ROOT`,
+    /// `AQ_CODEX_BIN`, `AQ_AGY_BIN`, `AQ_CODEX_HOME`, `AQ_USER_HOME`.
+    pub fn from_env() -> std::io::Result<Config> {
+        let missing = |w: &str| std::io::Error::other(format!("{w} is not set"));
+        let root = env_path("AQ_DATA_ROOT")
+            .or_else(aq_store::default_root)
+            .ok_or_else(|| missing("LOCALAPPDATA"))?;
+        let user_home = env_path("AQ_USER_HOME")
+            .or_else(|| env_path("USERPROFILE"))
+            .ok_or_else(|| missing("USERPROFILE"))?;
+        let local = env_path("LOCALAPPDATA").unwrap_or_default();
+        let first_file = |c: Vec<PathBuf>| c.into_iter().find(|p| p.is_file());
+        // The desktop bundle first: it is the version the capability matrix verifies (C06).
+        let codex = env_path("AQ_CODEX_BIN").or_else(|| {
+            first_file(vec![local.join(r"Programs\OpenAI\Codex\bin\codex.exe")])
+                .or_else(|| on_path("codex.exe", &root))
+        });
+        let agy = env_path("AQ_AGY_BIN").or_else(|| {
+            first_file(vec![local.join(r"agy\bin\agy.exe")]).or_else(|| on_path("agy.exe", &root))
+        });
+        Ok(Config {
+            codex_home: env_path("AQ_CODEX_HOME").unwrap_or_else(|| user_home.join(".codex")),
+            root: DataRoot::new(root)?,
+            codex: codex.filter(|p| p.is_file()),
+            agy: agy.filter(|p| p.is_file()),
+            user_home,
+            matrix: Arc::new(Matrix::builtin()),
+            codex_timeout: aq_providers::codex::TIMEOUT,
+            agy_timeout: aq_providers::agy::TIMEOUT,
+            login_timeout: Duration::from_secs(300),
+        })
+    }
+
+    pub fn supported(&self, provider: aq_core::model::Provider, version: Option<&str>) -> bool {
+        let cli = match provider {
+            aq_core::model::Provider::Codex => Cli::Codex,
+            aq_core::model::Provider::Antigravity => Cli::Agy,
+        };
+        version.is_some_and(|v| self.matrix.lookup(cli, v).supported)
+    }
+}

@@ -4,6 +4,7 @@ members = [
     "crates/aq-core",
     "crates/aq-providers",
     "crates/aq-store",
+    "crates/aq-app",
     "crates/aq-gui",
     "crates/aq-cli",
     "crates/aq-shim",
@@ -21,6 +22,8 @@ publish = false
 [workspace.dependencies]
 aq-core = { path = "crates/aq-core" }
 aq-providers = { path = "crates/aq-providers" }
+aq-store = { path = "crates/aq-store" }
+aq-app = { path = "crates/aq-app" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

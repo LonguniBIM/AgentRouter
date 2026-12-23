@@ -42,4 +42,6 @@ Plan types (`team`, `plus`, …) are generic enum values and are kept.
 | codex (desktop bundle) | 0.179.0 | — | `codex/0.179.0/default-login` | real, default login |
 | agy | 1.6.2 | 5h-weekly | `agy/1.6.2/5h-weekly/default-login` | real, default login |
 | agy | 1.6.2 | weekly-only | `agy/1.6.2/weekly-only/second-login` | real, second account |
+| agy | 1.6.3 | 5h-weekly | `agy/1.6.3/5h-weekly/default-login` | real, default login, isolation variable removed |
+| agy | 1.6.3 | weekly-only | `agy/1.6.3/weekly-only/second-login` | real, test profile, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` |
 | agy | 1.6.1 | both | — | version **dropped** from the matrix (Owner decision, 2026-12-23): the binary is no longer installed |

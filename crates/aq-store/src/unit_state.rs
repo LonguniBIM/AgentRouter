@@ -27,9 +27,26 @@ pub struct Attempt {
     pub values: Option<UnitValues>,
 }
 
+/// One published row with what else its last successful read observed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnitRow {
+    pub unit: String,
+    pub grp: String,
+    pub provider: String,
+    pub state: PublishedUnitState,
+    pub info: Option<serde_json::Value>,
+}
+
 impl Store {
     /// Publish one attempt (§3.5). Only the writer publishes.
     pub fn publish(&self, a: &Attempt) -> Result<()> {
+        self.publish_with_info(a, None)
+    }
+
+    /// As [`Store::publish`], with what else the read observed (display fields, identity,
+    /// restrictions, credits). It is stored beside the two windows in `observed_values`, in the
+    /// same transaction, under the key `info`; readers that know only the windows ignore it.
+    pub fn publish_with_info(&self, a: &Attempt, info: Option<&serde_json::Value>) -> Result<()> {
         self.require_writer()?;
         let epoch = self
             .producer_epoch()
@@ -40,6 +57,10 @@ impl Store {
                 .values
                 .as_ref()
                 .ok_or_else(|| Error::Journal("ok attempt without values".into()))?;
+            let mut values = serde_json::to_value(values)?;
+            if let Some(info) = info {
+                values["info"] = info.clone();
+            }
             let b = a.binary.as_ref();
             tx.execute(
                 "INSERT INTO unit_state (unit, grp, provider, observed_at, attempt_at,
@@ -64,7 +85,7 @@ impl Store {
                     b.map(|b| b.size as i64),
                     b.map(|b| b.mtime),
                     epoch,
-                    serde_json::to_string(values)?,
+                    values.to_string(),
                 ],
             )?;
         } else {
@@ -138,6 +159,31 @@ impl Store {
                 },
             )
             .optional()?)
+    }
+
+    /// Every published row, in the order the units were first published.
+    pub fn unit_rows(&self) -> Result<Vec<UnitRow>> {
+        let mut stmt = self.conn().prepare(
+            "SELECT unit, grp, provider, observed_values FROM unit_state ORDER BY rowid",
+        )?;
+        let keys: Vec<(String, String, String, Option<String>)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        keys.into_iter()
+            .map(|(unit, grp, provider, values)| {
+                let state = self.published(&unit, &grp)?.unwrap_or_default();
+                let info = values
+                    .and_then(|v| serde_json::from_str::<serde_json::Value>(&v).ok())
+                    .and_then(|v| v.get("info").cloned());
+                Ok(UnitRow {
+                    unit,
+                    grp,
+                    provider,
+                    state,
+                    info,
+                })
+            })
+            .collect()
     }
 
     /// What a reader knows about the unit's account, the catalog and recovery (§3.5 rules

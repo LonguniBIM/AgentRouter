@@ -84,10 +84,7 @@ fn t13b_mixed_outcomes_through_adapters_and_antigravity_hang_does_not_delay_code
     targets.insert(
         "g#Gemini Models".to_string(),
         Target::Agy {
-            target: AgyTarget {
-                binary: fakes().agy.clone(),
-                profile: g.clone(),
-            },
+            target: AgyTarget::default_login(&fakes().agy, &g),
             group: "Gemini Models".into(),
         },
     );
@@ -219,10 +216,7 @@ fn t13b_antigravity_groups_of_one_profile_share_one_read_and_missing_group_is_ab
         targets.insert(
             format!("g#{group}"),
             Target::Agy {
-                target: AgyTarget {
-                    binary: fakes().agy.clone(),
-                    profile: g.clone(),
-                },
+                target: AgyTarget::default_login(&fakes().agy, &g),
                 group: group.into(),
             },
         );
@@ -378,7 +372,7 @@ fn t14_close_during_a_read_leaves_no_orphan_children() {
     let agy_bin = fakes().agy.clone();
     let (h1, p1) = (home.clone(), prof.clone());
     let r1 = rt.spawn(async move { a1.read(&codex_bin, &h1, &c1).await });
-    let r2 = rt.spawn(async move { a2.read(&agy_bin, &p1, &c2).await });
+    let r2 = rt.spawn(async move { a2.read(&AgyTarget::default_login(agy_bin, p1), &c2).await });
 
     // Wait until both hang with their grandchildren alive.
     let deadline = Instant::now() + Duration::from_secs(20);

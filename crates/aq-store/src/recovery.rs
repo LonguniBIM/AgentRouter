@@ -17,7 +17,7 @@ use crate::fsutil::{self, hash_file};
 use crate::hooks::Hooks;
 use crate::journal::{
     Branch, Built, Choice, Classification, Journal, JournalKind, JournalState, ManifestEntry,
-    RStep, Step, Transformed,
+    RStep, Retry, Step, Transformed,
 };
 use crate::lock::{ActivationLock, PUBLICATION_WAIT, WriterLock};
 use crate::paths::DataRoot;
@@ -110,8 +110,159 @@ pub fn run(
     writer: Option<WriterLock>,
     env: &Env<'_>,
 ) -> Result<Outcome> {
+    begin(root, owner, now, writer, env, None)
+}
+
+/// How the user leaves a blocked recovery (SPEC §6.7, D20).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leave {
+    /// The same recovery continues by the step that blocked.
+    TryAgain,
+    /// A new recovery on the files as they are now ([`Blocked::start_over`]).
+    StartOver,
+}
+
+/// Leave a blocked recovery, only ever on the user's click. One journal write under both locks
+/// decides it, so a crash leaves the recovery either still blocked or resumed.
+pub fn leave_blocked(
+    root: &DataRoot,
+    owner: i64,
+    now: i64,
+    writer: Option<WriterLock>,
+    env: &Env<'_>,
+    how: Leave,
+) -> Result<Outcome> {
+    begin(root, owner, now, writer, env, Some(how))
+}
+
+/// What a blocked recovery needs from the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocked {
+    pub reason: String,
+    /// The step that blocked.
+    pub step: RStep,
+    /// Live files, by name, that are not what the recovery expects.
+    pub files: Vec<String>,
+    /// Start over is allowed: this recovery has not deleted a live file. After that, its `lost\`
+    /// can hold the only copy, and a new recovery would not read it.
+    pub start_over: bool,
+}
+
+/// `None` unless `j` is a blocked recovery.
+pub fn blocked(root: &DataRoot, j: &Journal) -> Option<Blocked> {
+    if j.kind != JournalKind::Recovery || j.state != JournalState::Blocked {
+        return None;
+    }
+    let step = blocked_step(j);
+    let manifest = j.manifest.as_deref().unwrap_or_default();
+    // The live file against the manifest; `None` = the file is absent.
+    let same = |e: &ManifestEntry| {
+        let p = root.path().join(&e.name);
+        p.exists().then(|| {
+            e.present
+                && hash_file(&p).ok()
+                    == Some((e.size.unwrap_or(0), e.sha256.clone().unwrap_or_default()))
+        })
+    };
+    let files = match step {
+        RStep::R3 => manifest
+            .iter()
+            .filter(|e| e.present && !j.staged.contains(&e.name) && same(e) != Some(true))
+            .map(|e| e.name.clone())
+            .collect(),
+        RStep::R4 => manifest
+            .iter()
+            .filter(|e| !j.cleared.contains(&e.name) && same(e) == Some(false))
+            .map(|e| e.name.clone())
+            .collect(),
+        RStep::R8 => foreign_at_r8(root, j),
+        _ => vec![],
+    };
+    let deleted = manifest
+        .iter()
+        .any(|e| e.present && j.cleared.contains(&e.name));
+    Some(Blocked {
+        reason: j.reason.clone().unwrap_or_default(),
+        step,
+        files,
+        start_over: matches!(step, RStep::R3 | RStep::R4) && !deleted,
+    })
+}
+
+/// The journal records the last step done, so the next one is the step that blocked.
+fn blocked_step(j: &Journal) -> RStep {
+    match step_of(j) {
+        RStep::R1 => RStep::R2,
+        RStep::R2 => RStep::R3,
+        RStep::R3 => RStep::R4,
+        RStep::R4 => RStep::R5,
+        RStep::R5 => RStep::R6,
+        RStep::R6 => RStep::R7a,
+        RStep::R7a => RStep::R7b,
+        RStep::R7b => RStep::R8,
+        RStep::R8 => RStep::R9,
+        RStep::R9 | RStep::R10 => RStep::R10,
+    }
+}
+
+/// Live files that keep R8 from promoting `new.db`.
+fn foreign_at_r8(root: &DataRoot, j: &Journal) -> Vec<String> {
+    let built = j.built.as_ref().map(|b| b.sha256.clone());
+    TRIO.iter()
+        .filter(|n| {
+            let p = root.path().join(n);
+            p.exists() && (**n != "state.db" || hash_file(&p).ok().map(|h| h.1) != built)
+        })
+        .map(|n| n.to_string())
+        .collect()
+}
+
+fn begin(
+    root: &DataRoot,
+    owner: i64,
+    now: i64,
+    writer: Option<WriterLock>,
+    env: &Env<'_>,
+    leave: Option<Leave>,
+) -> Result<Outcome> {
     // R1: own and publish.
     let alock = ActivationLock::try_acquire(root)?;
+    if let Some(how) = leave {
+        let j = Journal::read(root)?;
+        let Some((j, b)) = j.and_then(|j| blocked(root, &j).map(|b| (j, b))) else {
+            return Err(Error::Journal("no blocked recovery".into()));
+        };
+        let writer = match writer {
+            Some(w) => w,
+            None => WriterLock::acquire_within(root, owner, env.writer_wait)?,
+        };
+        let mut r = Run {
+            root,
+            env,
+            j,
+            owner,
+            now,
+        };
+        match how {
+            Leave::TryAgain => r.try_again(b)?,
+            Leave::StartOver if b.start_over => {
+                let id = uuid::Uuid::new_v4().to_string();
+                r.j = Journal::new_recovery(owner, &id, now);
+                env.hooks.at("D20:before")?;
+                r.publish()?;
+            }
+            Leave::StartOver => {
+                return Err(Error::Journal(
+                    "this recovery already deleted a live file".into(),
+                ));
+            }
+        }
+        env.hooks.at("D20:published")?;
+        let out = r.steps(&writer);
+        drop(writer);
+        drop(alock);
+        return out;
+    }
     let j = match Journal::read(root)? {
         Some(j) if !j.is_done() => {
             if j.kind != JournalKind::Recovery {
@@ -174,6 +325,43 @@ impl Run<'_> {
         self.j.reason = Some(reason.clone());
         self.publish()?;
         Ok(Outcome::Blocked(reason))
+    }
+
+    /// D20: back to `in_progress` at the step that blocked, or at the earlier step whose input
+    /// has to change.
+    fn try_again(&mut self, b: Blocked) -> Result<()> {
+        let f = self.folder();
+        match b.step {
+            // Scratch files and a copy of a backup: `lost\` and `backups\` are not touched.
+            RStep::R7a | RStep::R7b => {
+                for db in [f.k_db(), f.stage_db(), f.new_db()] {
+                    remove_db_files(&db)?;
+                }
+                self.j.choice = None;
+                self.j.transformed = None;
+                self.j.built = None;
+                self.j.step = Step::Recovery(RStep::R5);
+            }
+            RStep::R8 => {
+                let built = self.j.built.as_ref().map(|b| b.sha256.clone());
+                if !self.root.state_db().exists()
+                    && hash_file(&f.new_db()).ok().map(|h| h.1) != built
+                {
+                    self.j.built = None;
+                    self.j.step = Step::Recovery(RStep::R7a);
+                }
+            }
+            _ => {}
+        }
+        self.j.retries.push(Retry {
+            at: self.now,
+            step: b.step,
+            reason: b.reason,
+        });
+        self.j.state = JournalState::InProgress;
+        self.j.reason = None;
+        self.env.hooks.at("D20:before")?;
+        self.publish()
     }
 
     fn steps(&mut self, writer: &WriterLock) -> Result<Outcome> {
@@ -409,12 +597,16 @@ impl Run<'_> {
                 fsutil::copy_flush(&self.root.backups_dir().join(&name), &part)?;
                 fsutil::move_replace(&part, &k)?;
                 self.env.hooks.at("R6:copied")?;
-                let conn = Connection::open_with_flags(
+                // SQLite reports heavy damage as an error, not as a result of the check.
+                let ic = Connection::open_with_flags(
                     &k,
                     OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-                )?;
-                let ic = integrity_check(&conn)?;
-                drop(conn);
+                )
+                .and_then(|conn| integrity_check(&conn));
+                let ic = match ic {
+                    Err(e) if is_corruption(&e) => e.to_string(),
+                    r => r?,
+                };
                 if ic != "ok" {
                     return self
                         .block(format!("backup {name} fails integrity_check"))

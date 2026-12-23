@@ -17,6 +17,16 @@ pub enum Cli {
     Agy,
 }
 
+/// Whether `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` gives a profile a login of its own (§6.3, A2).
+/// `not_isolated` is the default for every version that has not passed V10.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoginIsolation {
+    #[default]
+    NotIsolated,
+    Verified,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
@@ -32,6 +42,9 @@ pub struct Entry {
     pub shim_wraps: bool,
     pub reset: bool,
     pub reset_replay_supported: bool,
+    /// `agy` only (A2): gates profile runs, Register and Add.
+    #[serde(default)]
+    pub login_isolation: LoginIsolation,
     /// §5.6 W2, recorded by V4/V5. Without it wake is off for the version.
     #[serde(default)]
     pub wake_completion_signal: Option<serde_json::Value>,
@@ -88,6 +101,7 @@ pub struct OverrideEntry {
     pub wake: Option<bool>,
     pub shim_wraps: Option<bool>,
     pub reset: Option<bool>,
+    pub login_isolation: Option<LoginIsolation>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -132,6 +146,12 @@ impl Matrix {
             .find(|e| e.cli == cli && e.version == version)
     }
 
+    /// Profile runs of `agy` are allowed at this version (§3.2, §6.3).
+    pub fn isolation_verified(&self, version: &str) -> bool {
+        self.entry(Cli::Agy, version)
+            .is_some_and(|e| e.login_isolation == LoginIsolation::Verified)
+    }
+
     pub fn lookup(&self, cli: Cli, version: &str) -> Capabilities {
         match self.entry(cli, version) {
             None => Capabilities::UNKNOWN,
@@ -164,6 +184,9 @@ impl Matrix {
                 off(&mut e.wake, oe.wake);
                 off(&mut e.shim_wraps, oe.shim_wraps);
                 off(&mut e.reset, oe.reset);
+                if oe.login_isolation == Some(LoginIsolation::NotIsolated) {
+                    e.login_isolation = LoginIsolation::NotIsolated;
+                }
             }
         }
     }

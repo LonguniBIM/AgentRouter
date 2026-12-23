@@ -45,6 +45,11 @@ pub enum ReadError {
     Auth(String),
     /// A method outside the read-only allowlist was requested (programming error, never sent).
     Refused(String),
+    /// A profile run on an `agy` version that is not isolation-verified (§3.2, A2): nothing but
+    /// `--version` was run. Carries the observed version for the banner.
+    IsolationUnverified(String),
+    /// The identities around `usage --json` differ, or differ from the bound key (§3.2, A2).
+    IdentityChanged,
 }
 
 impl ReadError {
@@ -53,6 +58,8 @@ impl ReadError {
             ReadError::Timeout => AttemptStatus::Timeout,
             ReadError::Malformed(_) => AttemptStatus::Malformed,
             ReadError::Auth(_) => AttemptStatus::AuthFailure,
+            ReadError::IsolationUnverified(_) => AttemptStatus::IsolationUnverified,
+            ReadError::IdentityChanged => AttemptStatus::IdentityChanged,
             ReadError::Cancelled
             | ReadError::Spawn(_)
             | ReadError::Provider(_)
@@ -71,6 +78,13 @@ impl fmt::Display for ReadError {
             ReadError::Malformed(m) => write!(f, "malformed response: {m}"),
             ReadError::Auth(m) => write!(f, "auth failure: {m}"),
             ReadError::Refused(m) => write!(f, "refused: {m}"),
+            ReadError::IsolationUnverified(v) => {
+                write!(
+                    f,
+                    "agy {v} is not isolation-verified; profiles are not read"
+                )
+            }
+            ReadError::IdentityChanged => write!(f, "the login changed during the read"),
         }
     }
 }

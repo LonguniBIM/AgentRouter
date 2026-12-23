@@ -5,7 +5,7 @@
 //! step while holding the writer lock, or stays read-only. Step 3 is never skipped: a resume
 //! past step 3 applies it again first.
 
-use crate::fsutil::{self, wide};
+use crate::fsutil;
 use crate::hooks::Hooks;
 use crate::journal::{Journal, JournalKind, JournalState, Step};
 use crate::lock::{ActivationLock, PUBLICATION_WAIT, WriterLock};
@@ -32,21 +32,14 @@ pub fn exit_event_name(root: &DataRoot) -> String {
     format!("Local\\AI-Quota.{}.exit", &h[..16])
 }
 
+/// Name of the event a second GUI sets so that the running one comes to the front (§6.2).
+pub fn focus_event_name(root: &DataRoot) -> String {
+    exit_event_name(root).replace(".exit", ".focus")
+}
+
 impl Quiesce for NamedEventQuiesce {
     fn signal_exit(&self, root: &DataRoot) {
-        use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
-        let name = wide(std::path::Path::new(&exit_event_name(root)));
-        if let Ok(h) = unsafe {
-            OpenEventW(
-                EVENT_MODIFY_STATE,
-                false,
-                windows::core::PCWSTR(name.as_ptr()),
-            )
-        } {
-            let _ = unsafe { SetEvent(h) };
-            let _ = unsafe { CloseHandle(h) };
-        }
+        crate::events::signal(&exit_event_name(root));
     }
 }
 

@@ -567,7 +567,9 @@ impl Session {
 
     /// Closes stdin and kills the process (the job also kills any descendant).
     pub async fn close(mut self) {
-        let _ = self.stdin.shutdown().await;
+        // Dropping closes the pipe; every request was flushed when it was sent. Flushing again here
+        // panics inside tokio when the runtime is shutting down and has cancelled the last write.
+        drop(self.stdin);
         let _ = self.child.start_kill();
         let _ = self.child.wait().await;
     }
@@ -616,6 +618,98 @@ impl CodexReader {
             () = cancel.cancelled() => Err(ReadError::Cancelled),
         }
     }
+}
+
+/// Why an interactive `codex login` did not finish (§5.3), as far as the CLI reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoginError {
+    Cancelled,
+    Timeout,
+    PortBusy,
+    Network,
+    Denied,
+    Spawn(String),
+    /// Any other exit, with its code.
+    Failed(Option<i32>),
+}
+
+fn classify_login(output: &str, code: Option<i32>) -> LoginError {
+    let t = output.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+    if has(&[
+        "address already in use",
+        "port is already",
+        "os error 10048",
+    ]) {
+        LoginError::PortBusy
+    } else if has(&["cancelled", "canceled"]) {
+        LoginError::Cancelled
+    } else if has(&["access_denied", "access denied", "was denied"]) {
+        LoginError::Denied
+    } else if has(&["timed out", "timeout"]) {
+        LoginError::Timeout
+    } else if has(&[
+        "network",
+        "dns error",
+        "connection refused",
+        "error sending request",
+    ]) {
+        LoginError::Network
+    } else {
+        LoginError::Failed(code)
+    }
+}
+
+/// Runs the official interactive `codex login` with `CODEX_HOME` = `codex_home`. Called only
+/// when the user clicks Add (§5.3). The CLI opens the browser itself; its output is used to
+/// classify a failure and is never logged.
+pub async fn login(
+    binary: &Path,
+    codex_home: &Path,
+    job: &Job,
+    timeout: Duration,
+    cancel: &Cancel,
+) -> Result<(), LoginError> {
+    use tokio::io::AsyncReadExt;
+    let mut cmd = Command::new(binary);
+    cmd.arg("login")
+        .env("CODEX_HOME", codex_home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = job
+        .spawn(&mut cmd)
+        .map_err(|e| LoginError::Spawn(e.to_string()))?;
+    let (mut out, mut err) = (
+        child.stdout.take().expect("piped stdout"),
+        child.stderr.take().expect("piped stderr"),
+    );
+    let text = tokio::spawn(async move {
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        let _ = tokio::join!(out.read_to_end(&mut a), err.read_to_end(&mut b));
+        a.extend(b);
+        String::from_utf8_lossy(&a).into_owned()
+    });
+    let status = tokio::select! {
+        s = child.wait() => s.map_err(|e| LoginError::Spawn(e.to_string()))?,
+        () = tokio::time::sleep(timeout) => {
+            let _ = child.kill().await;
+            return Err(LoginError::Timeout);
+        }
+        () = cancel.cancelled() => {
+            let _ = child.kill().await;
+            return Err(LoginError::Cancelled);
+        }
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let text = tokio::time::timeout(crate::job::DRAIN_GRACE, text)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    Err(classify_login(&text, status.code()))
 }
 
 /// Where a Codex unit lives.

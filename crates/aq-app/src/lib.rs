@@ -1,0 +1,22 @@
+//! What `aq-gui` and `aq-cli` share, without any UI (SPEC §6.1, §6.2).
+//!
+//! - [`config`] — the data root, the CLIs and the default logins of this user.
+//! - [`model`] — the catalog and published unit states as the pure rules of `aq-core` take them.
+//! - [`docs`] — the JSON documents of `aq read`, `aq pick`, `aq plan` (§6.5).
+//! - [`board`] — the dashboard as data: cards, search, sort, badge, footer (§2).
+//! - [`runtime`] — the refresh runtime: drives the `aq-core` coordinator with the real adapters
+//!   and publishes every attempt (§3.5, §6.2). Used by the GUI and by `aq read --refresh`.
+//! - [`engine`] — the GUI's background thread: start-up modes, commands, snapshots (§6.7).
+//! - [`inventory`] — Register existing profile and Add account (§5.2, §5.3).
+
+pub mod board;
+pub mod config;
+pub mod docs;
+pub mod engine;
+pub mod inventory;
+pub mod model;
+pub mod runtime;
+#[cfg(feature = "testkit")]
+pub mod testkit;
+
+pub use config::Config;
