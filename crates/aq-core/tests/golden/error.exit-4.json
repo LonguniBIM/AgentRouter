@@ -1,0 +1,1 @@
+{"schemaVersion":1,"error":{"code":"only_stale","message":"no fresh candidate; run `aq read --refresh` or open the GUI"}}

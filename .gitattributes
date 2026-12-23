@@ -1,0 +1,2 @@
+# Byte-level golden fixtures (SPEC 5.1 §6.5): never convert line endings.
+crates/aq-core/tests/golden/** -text

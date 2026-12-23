@@ -1,0 +1,133 @@
+{
+  "config": {
+    "switch_floor": 10.0,
+    "weekly_floor": 3.0,
+    "dwell_min": 15,
+    "band": 0.95
+  },
+  "seeds": 20,
+  "measured_weeks": 8,
+  "rows": [
+    {
+      "demand": "fixed",
+      "rate": 45.0,
+      "k": 15.0,
+      "n": 2,
+      "baseline": {
+        "blocked_h_per_week": 75.9124999999996,
+        "waste_pct_per_acc_week": 2.6775390625,
+        "switches_per_day": 0.39285714285714285
+      },
+      "candidate": {
+        "blocked_h_per_week": 75.9124999999996,
+        "waste_pct_per_acc_week": 2.6787109375,
+        "switches_per_day": 0.39285714285714285
+      },
+      "waste_ok": false,
+      "blocked_ok": true,
+      "switches_ok": true,
+      "pass": false
+    },
+    {
+      "demand": "fixed",
+      "rate": 45.0,
+      "k": 15.0,
+      "n": 4,
+      "baseline": {
+        "blocked_h_per_week": 47.0291666666647,
+        "waste_pct_per_acc_week": 2.68369140625,
+        "switches_per_day": 2.0714285714285716
+      },
+      "candidate": {
+        "blocked_h_per_week": 46.962499999998045,
+        "waste_pct_per_acc_week": 2.68515625,
+        "switches_per_day": 2.075892857142857
+      },
+      "waste_ok": false,
+      "blocked_ok": true,
+      "switches_ok": true,
+      "pass": false
+    },
+    {
+      "demand": "fixed",
+      "rate": 45.0,
+      "k": 15.0,
+      "n": 8,
+      "baseline": {
+        "blocked_h_per_week": 0.0,
+        "waste_pct_per_acc_week": 12.93466796875,
+        "switches_per_day": 7.0026785714285715
+      },
+      "candidate": {
+        "blocked_h_per_week": 0.0,
+        "waste_pct_per_acc_week": 11.32626953125,
+        "switches_per_day": 7.125
+      },
+      "waste_ok": true,
+      "blocked_ok": true,
+      "switches_ok": true,
+      "pass": true
+    },
+    {
+      "demand": "skewed",
+      "rate": 60.0,
+      "k": 6.0,
+      "n": 2,
+      "baseline": {
+        "blocked_h_per_week": 50.88489583333049,
+        "waste_pct_per_acc_week": 2.800000000000588,
+        "switches_per_day": 1.9464285714285714
+      },
+      "candidate": {
+        "blocked_h_per_week": 50.90208333333049,
+        "waste_pct_per_acc_week": 2.800000000000588,
+        "switches_per_day": 1.9669642857142857
+      },
+      "waste_ok": true,
+      "blocked_ok": false,
+      "switches_ok": true,
+      "pass": false
+    },
+    {
+      "demand": "skewed",
+      "rate": 60.0,
+      "k": 6.0,
+      "n": 4,
+      "baseline": {
+        "blocked_h_per_week": 0.5812499999999989,
+        "waste_pct_per_acc_week": 6.19515625000059,
+        "switches_per_day": 8.834821428571429
+      },
+      "candidate": {
+        "blocked_h_per_week": 0.05468750000000001,
+        "waste_pct_per_acc_week": 5.660312500000589,
+        "switches_per_day": 8.992857142857144
+      },
+      "waste_ok": true,
+      "blocked_ok": true,
+      "switches_ok": true,
+      "pass": true
+    },
+    {
+      "demand": "skewed",
+      "rate": 60.0,
+      "k": 6.0,
+      "n": 8,
+      "baseline": {
+        "blocked_h_per_week": 0.0,
+        "waste_pct_per_acc_week": 53.40390625000046,
+        "switches_per_day": 9.0
+      },
+      "candidate": {
+        "blocked_h_per_week": 0.0,
+        "waste_pct_per_acc_week": 52.74179687500044,
+        "switches_per_day": 9.0
+      },
+      "waste_ok": true,
+      "blocked_ok": true,
+      "switches_ok": true,
+      "pass": true
+    }
+  ],
+  "verdict": "FAIL"
+}

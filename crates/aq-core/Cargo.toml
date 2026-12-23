@@ -1,6 +1,6 @@
 [package]
 name = "aq-core"
-description = "Pure domain rules: normalization, filters, recommendation, rotation, runway. No I/O."
+description = "Pure domain rules: validity, freshness, eligibility, ranking, routing, learning, runway, wake/reset/refresh state machines, CLI contract. No I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,3 +8,5 @@ publish.workspace = true
 
 [dependencies]
 serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"

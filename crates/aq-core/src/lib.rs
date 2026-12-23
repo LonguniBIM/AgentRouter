@@ -1,50 +1,35 @@
-//! Pure domain rules for AI Quota (SPEC-AI-Quota-5.0 §3–§4). No I/O; callers pass the clock.
+//! Pure domain rules for AI Quota (SPEC-AI-Quota-5.1 §3–§6). No I/O; callers pass the clock.
+//!
+//! Module map (PLAN 5.1 M1):
+//! - [`validity`]: validity table §3.4, declared windows §3.1/§3.2, Antigravity cards
+//! - [`freshness`]: the shared freshness rule §3.5
+//! - [`eligibility`]: advisory, routing and reset eligibility §3.4/§4.1
+//! - [`ranking`]: recommendation and ranking §4.2
+//! - [`routing`]: routing target decision table §4.3
+//! - [`learning`], [`runway`]: §4.5 and §4.4
+//! - [`idle`]: idle 5h detection §3.1/§3.2
+//! - [`wake`], [`reset`]: wake gate (§5.6) and reset ledger (§5.8) state machines
+//! - [`coordinator`]: refresh-coordinator machine §6.2
+//! - [`display`]: colours and grid columns §2
+//! - [`contract`]: CLI JSON contract §6.5
+//! - [`clock`]: fake clock for tests and simulations
 
-use serde::{Deserialize, Serialize};
+pub mod clock;
+pub mod contract;
+pub mod coordinator;
+pub mod display;
+pub mod eligibility;
+pub mod freshness;
+pub mod idle;
+pub mod learning;
+pub mod model;
+pub mod ranking;
+pub mod reset;
+pub mod routing;
+pub mod runway;
+pub mod validity;
+pub mod wake;
 
-/// JSON contract version for `aq` output (SPEC §6).
-pub const SCHEMA_VERSION: u32 = 1;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Provider {
-    Codex,
-    Antigravity,
-}
-
-/// One quota window, expressed as percent remaining (0–100). `None` fields mean N/A.
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct Window {
-    pub remaining: Option<f64>,
-    /// Unix seconds.
-    pub resets_at: Option<i64>,
-    /// The window has not started yet (SPEC §3 idle rules).
-    pub idle: bool,
-}
-
-/// Weekly urgency: percent of weekly quota that must be used per hour to exhaust it before reset
-/// (SPEC §4). Hours are floored at 0.25 so a reset that is due now does not divide by ~0.
-pub fn weekly_urgency(weekly_remaining: f64, now: i64, weekly_resets_at: i64) -> f64 {
-    let hours = ((weekly_resets_at - now) as f64 / 3600.0).max(0.25);
-    weekly_remaining / hours
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// SPEC §4 example: A (40% in 6 h) is more urgent than B (70% in 120 h).
-    #[test]
-    fn spec_example_prefers_perishable_weekly_quota() {
-        let now = 0;
-        let a = weekly_urgency(40.0, now, 6 * 3600);
-        let b = weekly_urgency(70.0, now, 120 * 3600);
-        assert!((a - 6.666).abs() < 0.01, "a = {a}");
-        assert!(a > b);
-    }
-
-    #[test]
-    fn urgency_floors_hours_near_reset() {
-        assert_eq!(weekly_urgency(10.0, 100, 100), 40.0);
-    }
-}
+pub use contract::SCHEMA_VERSION;
+pub use model::{Epoch, FieldState, ProfileKind, Provider, Settings, UnitView, Window};
+pub use ranking::urgency;
