@@ -1,0 +1,14 @@
+# C08b — agy version and response shape changed during the review (cause not attributable)
+Observed on this machine, default USERPROFILE, read-only:
+- 12:39 UTC: `agy --version` -> 1.6.1.
+- 12:41 UTC: `agy usage --json` -> one group "Gemini Models" with ONE bucket
+  {id: gemini-weekly, window: weekly, remaining_fraction: 0.5856, reset_time: 2026-12-28T06:03:11Z}.
+- 14:08 UTC: a report pasted by the user (another agent, same machine) shows agy 1.6.2 and four buckets
+  (gemini-weekly 0.1374 reset 2026-12-28T00:57:56Z, gemini-5h, 3p-weekly, 3p-5h).
+- 15:58 UTC: `agy --version` -> 1.6.2 (single install, %LOCALAPPDATA%\agy\bin); four buckets, gemini-weekly reset
+  2026-12-28T00:57:56Z (C07-agy-usage.txt).
+The planner did not update agy; whether it updated itself or was updated by the user is unknown. The weekly reset time
+differs (06:03 vs 00:57), so the 12:41 read and the later reads were most likely of DIFFERENT accounts. The weekly-only
+shape therefore cannot be attributed to the version or to the plan.
+Design consequence (version- and account-independent): declared windows are taken from the current response only, never
+inferred from history; the capability matrix is keyed by the version seen at read time.

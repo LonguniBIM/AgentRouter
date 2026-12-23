@@ -1,0 +1,8 @@
+# C01/C02/C03 — Codex app-server schema excerpt
+generated_with: codex-cli 0.179.0 via 'codex app-server generate-json-schema --out <dir>'
+excerpt_written_on: 2026-12-22T15:57:52Z
+bundle: codex_app_server_protocol.v2.schemas.json
+bundle_sha256: 9d6e129226b769314b881529e52056686d6072a0d2addd9be269912f09e3a67c
+bundle_bytes: 736836
+full_bundle_sha256: bf079d645b8caa20fcecc7ba21bb3699b7522e1c4d814016744014193728f46d
+regenerated_v2_sha256: 9d6e129226b769314b881529e52056686d6072a0d2addd9be269912f09e3a67c  (determinism check, 2026-12-22T15:58:02Z)

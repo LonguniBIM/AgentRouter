@@ -1,0 +1,15 @@
+# C06 — codex command resolution on this machine
+run_utc: 2026-12-22T15:58:47Z
+desktop bundle dir (redacted user): %USERPROFILE%\AppData\Local\Programs\OpenAI\Codex\bin
+index in User PATH: 1   index in Machine PATH: -1
+Get-Command codex -All (PowerShell 7 order):
+  %USERPROFILE%\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe
+  %USERPROFILE%\AppData\Roaming\npm\codex.ps1
+  %USERPROFILE%\AppData\Roaming\npm\codex.cmd
+  %USERPROFILE%\AppData\Roaming\npm\codex
+where.exe codex (cmd/CreateProcess search order):
+  %USERPROFILE%\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe
+  %USERPROFILE%\AppData\Roaming\npm\codex
+  %USERPROFILE%\AppData\Roaming\npm\codex.cmd
+python shutil.which('codex'): %USERPROFILE%\AppData\Local\Programs\OpenAI\Codex\bin\codex.EXE
+versions: desktop=codex-cli 0.179.0  npm=codex-cli 0.170.0

@@ -1,0 +1,5 @@
+# C09 — in-memory model of SPEC 5.1 §6.7 R7a/R7b (round 6). Not application code; no real database touched.
+# Script: scripts/r6_merge_order_check.py. Run 2026-12-23.
+sqlite 3.50.4
+raw union of K and L into the constrained schema: rolled back: UNIQUE constraint failed: action.identity
+transform-then-load result: [('r-K', 'quarantined', 'unknown'), ('r-L', 'quarantined', 'unknown'), ('w-L', 'aborted', None)]

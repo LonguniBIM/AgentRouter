@@ -1,0 +1,7 @@
+# C10 — in-memory model of SPEC 5.1 §6.7 NORMALIZE gate rule + check 5 (round 7). Not application code; no real database touched.
+# Script: scripts/r7_gate_reconfirm_check.py. Run 2026-12-23.
+sqlite 3.50.4
+S6 rules (no gate rule): check 5 failing units = ['U'] -> R7a blocked
+S7 rules: check 5 failing units = []
+  gates  : [('U', 'suspended', 'recovery_reconfirm'), ('V', 'open', None)]
+  actions: [('w1', 'wake', 'U', 'unknown'), ('w2', 'wake', 'V', 'done'), ('w3', 'wake', 'V', 'aborted')] (unchanged)

@@ -1,0 +1,15 @@
+# C04 — read-only probe of the default Codex login (scripts/probe-codex.js); identifiers redacted by the script
+run_utc: 2026-12-22T15:58:02Z  codex: codex-cli 0.179.0
+[   10 ms] spawned
+[  647 ms] initialize ok
+[ 2127 ms] account/read ok
+{"account":{"type":"chatgpt","email":"<redacted>","planType":"team","workspaceName":"<redacted>"},"userId":"<redacted>","requiresOpenaiAuth":true,"workspaceRouting":{"chatgptAccountId":"<redacted>","backendOrigin":"https://chatgpt.com","accountRoutingOverride":"NO_CONSTRAINT"}}
+[ 3327 ms] account/rateLimits/read ok
+ordinaryUsageAllowed= true  resetCredits.availableCount= 0
+primary= {"usedPercent":25,"windowDurationMins":300,"resetsAt":1797961775}  secondary= {"usedPercent":46,"windowDurationMins":10080,"resetsAt":1798477071}  reached= null  plan= team
+buckets= codex
+shape= {"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"<str>","limitName":null,"normalModelSlug":null,"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":1797961775},"secondary":{"usedPercent":46,"windowDurationMins":10080,"resetsAt":1798477071},"credits":{"hasCredits":false,"unlimited":false,"balance":null},"individualLimit":{"unit":"<str>","limit":"<str>","used":"<str>","remainingPercent":0,"resetsAt":1798761600},"spendControlReached":true,"planType":"<str>","rateLimitReachedType":null},"rateLimitsByLimitId":{"codex":{"limitId":"<str>","limitName":null,"normalModelSlug":null,"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":1797961775},"secondary":{"usedPercent":46,"windowDurationMins":10080,"resetsAt":1798477071},"credits":{"hasCredits":false,"unlimited":false,"balance":null},"individualLimit":{"unit":"<str>","limit":"<str>","used":"<str>","remainingPercent":0
+[ 3330 ms] second account/read took 3 ms (warm)
+[ 4388 ms] app-server RSS 66 MB, child processes 0
+[ 6202 ms] second rateLimits/read took 1814 ms (warm process)
+[ 6513 ms] notifications: configWarning, remoteControl/status/changed, skills/changed, account/updated

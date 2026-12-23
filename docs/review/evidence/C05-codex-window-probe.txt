@@ -1,0 +1,14 @@
+# C05 — three rateLimits reads ~8 s apart on one warm app-server (scripts/probe-window.js)
+run_utc: 2026-12-22T15:58:09Z
+read0 primary   used= 25%  win=300m  resetsAt-now=111.42 min  resetsAt=1797961775
+read0 secondary used= 46%  win=10080m  resetsAt-now=8699.68 min  resetsAt=1798477071
+read1 primary   used= 25%  win=300m  resetsAt-now=111.27 min  resetsAt=1797961775
+read1 secondary used= 46%  win=10080m  resetsAt-now=8699.53 min  resetsAt=1798477071
+read2 primary   used= 25%  win=300m  resetsAt-now=111.11 min  resetsAt=1797961775
+read2 secondary used= 46%  win=10080m  resetsAt-now=8699.38 min  resetsAt=1798477071
+
+# Earlier idle observation (same session, 22 Dec 2026 ~12:41 UTC, from resetsAt − 300 min), recorded from the probe output at the time; not reproducible now because the window has since become active:
+#   probe run 1: primary usedPercent=0, windowDurationMins=300, resetsAt=1797961271
+#   probe run 2 (~13 s later): primary usedPercent=0, windowDurationMins=300, resetsAt=1797961284
+#   later runs: usedPercent=4 then 25, resetsAt fixed at 1797961775 (above)
+# Status: one idle observation only. V3 must positively observe idle on >= 3 idle windows.
