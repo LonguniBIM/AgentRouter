@@ -5,3 +5,5 @@
 !Weekly-4-*.png
 .env
 /dist/
+
+.claude/skills/agy-new-version/scripts/login.log
