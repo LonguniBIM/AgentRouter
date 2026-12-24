@@ -78,7 +78,12 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - The built-in matrix keeps `shimWraps: false` until V6a passes (Q54), so a shipped shim only passes through.
   - **V6a PASS (2026-12-25, with the Owner's yes):** `codex` resolved to the shim in PowerShell 7 and 5.1 (with and without profile), cmd, Git Bash and Python (`shutil.which`, `subprocess`). The User PATH was byte-identical afterwards. See `docs/review/evidence/V6a-result.md`.
   - The Owner answered Q48–Q57 as **D39–D48** on 2026-12-25 (`docs/review/evidence/M6a-owner-decisions.md`), all as proposed. Amendment **A7** carries them into SPEC/PLAN 5.8 (`docs/review/AMD-20261225-17-A7-M6a-Decisions.md`); the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-17-A7-Approval.md`), so SPEC/PLAN 5.8 are authoritative.
-  - **Done (2026-12-25).** Exit criteria met; PR #7 merged as `1d3591d`. Opened by A7: `shimWraps: true` for Codex 0.179.0 (D45) and `admission.lock` created at writer open (D42). The window switches (D40) come with the v0.2 window work, the opt-in cadence (D46) with M6b, and shim packaging (D47) with the v0.2 release.
+  - **Done (2026-12-25).** Exit criteria met; PR #7 merged as `1d3591d`. Opened by A7, and done on 2026-12-25 (branch `claude/m6a-d45-d42`):
+    - the built-in matrix has `shimWraps: true` for Codex 0.179.0 (D45);
+    - the writer creates `admission.lock` when it opens (D42).
+
+    Tests: `m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off` and `m6a_d42_admission_lock`.
+  - Still to do: the window switches (D40) come with the v0.2 window work, the opt-in cadence (D46) with M6b, and shim packaging (D47) with the v0.2 release.
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
