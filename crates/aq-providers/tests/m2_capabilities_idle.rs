@@ -17,8 +17,10 @@ fn m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off() {
     let m = Matrix::builtin();
     let c = m.lookup(Cli::Codex, "0.179.0");
     assert!(c.supported && c.read);
-    // Every action stays off until its own gate (V3, V4, V6a/b, V7) passes.
-    assert!(!c.idle && !c.wake && !c.shim_wraps && !c.reset && !c.reset_replay_supported);
+    // Every action stays off until its own gate (V3, V4, V7) passes. The shim wraps 0.179.0:
+    // V6a and V6b passed (D45, SPEC 5.8 §6.3).
+    assert!(!c.idle && !c.wake && !c.reset && !c.reset_replay_supported);
+    assert!(c.shim_wraps, "codex 0.179.0 is wrapped (D45)");
     let npm = m.lookup(Cli::Codex, "0.170.0");
     assert!(
         !npm.supported && npm.read && !npm.shim_wraps,
@@ -30,6 +32,8 @@ fn m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off() {
     // unknown version now, read-only with the banner.
     assert_eq!(m.lookup(Cli::Agy, "1.6.1"), Capabilities::UNKNOWN);
     assert_eq!(m.lookup(Cli::Agy, "9.9.9"), Capabilities::UNKNOWN);
+    // A Codex version without its own row is never wrapped (D45).
+    assert!(!m.lookup(Cli::Codex, "0.180.0").shim_wraps);
     assert_eq!(
         m.lookup(Cli::Codex, "1.6.2"),
         Capabilities::UNKNOWN,

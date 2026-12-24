@@ -146,6 +146,19 @@ impl AdmissionLock {
         self.exclusive
     }
 
+    /// Creates `admission.lock` if it is missing, without locking it or changing an existing
+    /// file. The writer calls this when it opens, so the shim normally finds the file and only
+    /// opens it (D42, SPEC 5.8 §5.7).
+    pub fn ensure_file(root: &DataRoot) -> Result<()> {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(root.admission_lock())?;
+        Ok(())
+    }
+
     fn lock(root: &DataRoot, exclusive: bool, wait: Duration) -> Result<AdmissionLock> {
         let file = OpenOptions::new()
             .read(true)

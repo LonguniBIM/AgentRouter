@@ -54,8 +54,9 @@ pub fn now() -> i64 {
     aq_store::now_epoch()
 }
 
-/// The built-in matrix with `shimWraps` on for `codex 0.179.0` (the fake's version), as V6a/V6b
-/// would set it. Written to a file for child processes (`AQ_TEST_SHIM_MATRIX`).
+/// The built-in matrix with `shimWraps` on for `codex 0.179.0` (the fake's version). Since D45 the
+/// built-in matrix already says so; tests still pin it in a file for child processes
+/// (`AQ_TEST_SHIM_MATRIX`), so they do not depend on later matrix changes.
 pub fn wraps_matrix_text() -> String {
     let mut m: serde_json::Value =
         serde_json::from_str(aq_shim::capabilities::BUILTIN_MATRIX).unwrap();

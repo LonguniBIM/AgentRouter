@@ -299,11 +299,14 @@ fn t46_stale_or_exhausted_unit_state_passes_through() {
 #[test]
 fn t46_unsupported_version_passes_through() {
     let lab = Lab::routed();
-    // The built-in matrix: no version is wrapped before V6a/V6b.
+    // The built-in matrix wraps 0.179.0 since V6a/V6b passed (D45)…
     let ctx = Context {
         matrix: aq_shim::capabilities::Matrix::builtin(),
         ..lab.ctx()
     };
+    assert_eq!(lab.plan_at(&ctx, now(), &NoHooks).why, Why::Target);
+    // …and no Codex version without its own row.
+    lab.publish_as(ID1, IDENT1, 60.0, now(), "0.180.0", Some(lab.binary()));
     assert_eq!(
         contract(&lab.plan_at(&ctx, now(), &NoHooks)),
         PassReason::VersionNotWrapped

@@ -104,6 +104,8 @@ impl Store {
         build: SchemaVersion,
         now: i64,
     ) -> Result<OpenOutcome> {
+        // D42: the app, not the shim, creates the admission lock file.
+        crate::lock::AdmissionLock::ensure_file(root)?;
         let path = root.state_db();
         if !path.exists() {
             if root.shows_earlier_use() {
