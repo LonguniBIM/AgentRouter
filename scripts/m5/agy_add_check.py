@@ -31,7 +31,11 @@ def sha8_email(e):
     return hashlib.sha256(e.strip().lower().encode()).hexdigest()[:8]
 
 
+KEY = re.compile(r'(?:Antigravity:)?agy-([0-9a-f]{64})')
+
+
 def mask(s):
+    s = KEY.sub(lambda m: '<acct:' + m.group(1)[:8] + '>', s)
     return EMAIL.sub(lambda m: '<acct:' + sha8_email(m.group(0)) + '>', s)
 
 

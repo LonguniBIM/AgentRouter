@@ -1,6 +1,6 @@
 # M5 — Owner-run Antigravity Add on the real CLI
 
-**Status: PREPARED, NOT RUN.** This is the procedure for the M5 exit item "one Owner-run Antigravity Add on the real CLI, recorded like V10" (PLAN 5.6 §2, row M5; SPEC 5.6 §5.3). The Owner signs in; the session only runs the checks and records them here, as for [V10-result-agy-1.6.4.md](V10-result-agy-1.6.4.md).
+**Status: PASS (run by the Owner on 2026-12-24).** This is the procedure for the M5 exit item "one Owner-run Antigravity Add on the real CLI, recorded like V10" (PLAN 5.6 §2, row M5; SPEC 5.6 §5.3). The Owner signs in; the session only runs the checks and records them here, as for [V10-result-agy-1.6.4.md](V10-result-agy-1.6.4.md).
 
 ## Rules for the run
 
@@ -53,21 +53,26 @@ Run each command in its own PowerShell window, from the repository root of this 
 
 | # | Check | Expected | Result |
 |---|---|---|---|
-| 1 | `agy --version` | 1.6.3 or 1.6.4 (isolation-verified) | |
-| 2 | The default login before the Add | `<acct:…>` (record it) | |
-| 3 | What the window showed during the sign-in: a link as text, a browser tab opened by `agy`, neither | Recorded as seen | |
-| 4 | Outcome | "Account added", label `AG 1` | |
-| 5 | Catalog | one managed `agy-ag1` row, key `<acct:…>` of the test account, active `g1`, `g1` promoted | |
-| 6 | Files in `profiles\agy\agy-ag1\g1` | `.gemini\antigravity-cli\…` token and session file names only | |
-| 7 | Profile run in `g1` (with the variable) | Signed in as the test account `<acct:…>` | |
-| 8 | `g1` without the variable | Not the test account (no fallback to the profile) | |
-| 9 | The default login after the Add | Same `<acct:…>` as check 2 | |
-| 10 | Published units | `ok` for both groups of `agy-ag1` | |
-| 11 | `profiles\` ACL | Protected; only `<me>` with full control, inherited by the children (D23) | |
-| 12 | Optional Re-login | `g2` active and promoted, `g1` kept, revision + 1 | |
+| 1 | `agy --version` | 1.6.3 or 1.6.4 (isolation-verified) | 1.6.4 |
+| 2 | The default login before the Add | `<acct:…>` (record it) | `<acct:a149eab2>` |
+| 3 | What the window showed during the sign-in: a link as text, a browser tab opened by `agy`, neither | Recorded as seen | `agy login` opened a browser tab by itself (Owner's report); the Owner signed in with the test account. The login ran with stdin closed and no console (risk 1 did not happen). |
+| 4 | Outcome | "Account added", label `AG 1` | Account added, `AG 1` (Owner's report; catalog below) |
+| 5 | Catalog | one managed `agy-ag1` row, key `<acct:…>` of the test account, active `g1`, `g1` promoted | `agy-ag1` (AG 1), managed, key `<acct:06d40575>`, active `g1`, `g1` promoted; `catalog.revision` 1 |
+| 6 | Files in `profiles\agy\agy-ag1\g1` | `.gemini\antigravity-cli\…` token and session file names only | `antigravity-oauth-token-unified` (638 B) and `-session` (0 B) under `.gemini\antigravity-cli`, plus `agy`'s own cache, logs, built-in skills and `.gemini\config`, and one empty `AppData\…\History.IE5\container.dat`: all inside `g1` |
+| 7 | Profile run in `g1` (with the variable) | Signed in as the test account `<acct:…>` | exit 0, signed in as `<acct:06d40575>` |
+| 8 | `g1` without the variable | Not the test account (no fallback to the profile) | exit 1, not signed in |
+| 9 | The default login after the Add | Same `<acct:…>` as check 2 | `<acct:a149eab2>`, unchanged |
+| 10 | Published units | `ok` for both groups of `agy-ag1` | `ok` for both groups of `agy-ag1` and of the default login (agy 1.6.4) |
+| 11 | `profiles\` ACL | Protected; only `<me>` with full control, inherited by the children (D23) | one entry, `<me>:(OI)(CI)(F)`, not inherited |
+| 12 | Optional Re-login | `g2` active and promoted, `g1` kept, revision + 1 | Not run (optional) |
 
 ## Result
 
-Not run yet. When the Owner has run it, the session fills in the table, states PASS or FAIL, and updates `docs/PROGRESS.md`.
+**PASS.** The Owner added a second Google account through the window on the real `agy` 1.6.4. Its login is in `g1` only (checks 7, 8), the default login is unchanged (checks 2, 9), both of its model groups were read (check 10), and `profiles\` is user-only (check 11).
 
-The test data root `D:\aq-test\m5-add` will hold a valid login for the test account. The Owner may delete it after the run.
+Findings:
+- `agy login` ran without a console and with stdin closed, and opened the default browser by itself (risk 2 and Q45). The Owner decided to keep this (Q45 option a, D36).
+- No failure was seen, so the failure-reason keywords (risk 3, Q46) are still unverified on the real CLI.
+- The check script first printed the default unit's full key (a SHA-256 of the e-mail, not the e-mail) in the "published" lines. It now masks keys as `<acct:sha8>`; the output above is from the fixed script.
+
+The test data root `D:\aq-test\m5-add` holds a valid login for the test account. The Owner may delete it.

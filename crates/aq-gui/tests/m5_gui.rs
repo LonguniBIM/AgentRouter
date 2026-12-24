@@ -58,6 +58,8 @@ fn t56_relogin_dialog_and_link_as_text() {
     h.get_by_label("Re-login…").click();
     h.run();
     h.get_by_label("Re-login acc3");
+    // D36: the dialog warns about a browser the CLI opens by itself.
+    h.get_by_label_contains("open your browser by itself");
     shot(&mut h, "m5-dialog-relogin");
     h.get_by_label("Sign in").click();
     h.run();

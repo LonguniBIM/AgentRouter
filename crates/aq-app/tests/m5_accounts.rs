@@ -527,6 +527,26 @@ fn t40_startup_deletes_the_unpromoted_generation() {
         );
         store.begin_generation("codex-acc2", now_epoch()).unwrap();
     }
+    // D33 (Q42): an Add killed during its login left folders whose ids are not in the catalog.
+    let profiles = lab.cfg.root.profiles_dir();
+    let orphans = [
+        profiles.join("codex").join("codex-acc9"),
+        profiles.join("agy").join("agy-ag7"),
+    ];
+    for o in &orphans {
+        std::fs::create_dir_all(o.join("g1").join("sub")).unwrap();
+        std::fs::write(o.join("g1").join("auth.json"), "{}").unwrap();
+    }
+    // Left alone: a name that is not an id, a file, and a junction to a folder outside.
+    let odd = profiles.join("agy").join("Not An Id");
+    std::fs::create_dir_all(&odd).unwrap();
+    let file = profiles.join("codex").join("note-txt");
+    std::fs::write(&file, "x").unwrap();
+    let outside = lab.cfg.root.path().parent().unwrap().join("outside-target");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.txt"), "keep").unwrap();
+    let link = profiles.join("agy").join("agy-link");
+    aq_store::junction::create(&link, &outside).unwrap();
     let g1: Vec<_> = [
         gdir(&lab, "codex", &mine.id, 1),
         gdir(&lab, "antigravity", "agy-ag1", 1),
@@ -554,6 +574,17 @@ fn t40_startup_deletes_the_unpromoted_generation() {
     .collect();
     assert_eq!(g1, after, "promoted generations untouched");
     assert_eq!(attempt(&e.snapshot(), &mine.id), Some(AttemptStatus::Ok));
+    for o in &orphans {
+        assert!(!o.exists(), "{}: orphan deleted", o.display());
+    }
+    assert!(odd.is_dir(), "a name that is not an id is kept");
+    assert!(file.is_file(), "a file is kept");
+    assert!(link.exists(), "a junction is not removed");
+    assert_eq!(
+        std::fs::read_to_string(outside.join("keep.txt")).unwrap(),
+        "keep",
+        "a junction is never followed"
+    );
 }
 
 /// T47 (R3 DR-006): a long-running process on g1 across promotions to g2 and g3 and a restart; a
@@ -725,7 +756,7 @@ fn t47_no_other_code_path_deletes_folders() {
         ("crates/aq-store/src/fsutil.rs", 2),
         ("crates/aq-store/src/junction.rs", 3),
         ("crates/aq-store/src/recovery.rs", 1),
-        ("crates/aq-store/src/store.rs", 1),
+        ("crates/aq-store/src/store.rs", 2),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))

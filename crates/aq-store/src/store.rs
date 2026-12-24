@@ -609,6 +609,47 @@ impl Store {
         }
         Ok(done)
     }
+
+    /// Start-up cleanup of an interrupted Add (D33, Q42): the catalog row of a new account is
+    /// written only once its identity is known, so an Add killed during its login leaves
+    /// `profiles\<provider>\<id>\` with no record. While holding the writer lock (no Add can
+    /// run), delete every folder directly under `profiles\codex\` and `profiles\agy\` whose
+    /// name is a valid id that is not in the catalog, hidden accounts included. Anything else is
+    /// left alone: files, names that are not ids, and reparse points (never followed). Returns
+    /// the deleted paths, relative to `profiles\`; one that could not be deleted is tried again
+    /// next time.
+    pub fn cleanup_orphan_profiles(&self) -> Result<Vec<String>> {
+        self.require_writer()?;
+        let known: std::collections::HashSet<String> =
+            self.accounts()?.into_iter().map(|a| a.id).collect();
+        let mut done = Vec::new();
+        for pdir in ["codex", "agy"] {
+            let base = self.root.profiles_dir().join(pdir);
+            let entries = match std::fs::read_dir(&base) {
+                Ok(e) => e,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+            };
+            for entry in entries.flatten() {
+                let Ok(name) = entry.file_name().into_string() else {
+                    continue;
+                };
+                let path = entry.path();
+                if known.contains(&name)
+                    || crate::paths::validate_id(&name).is_err()
+                    || crate::paths::is_reparse_point(&path)
+                    || !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir())
+                    || self.root.check_under_root(&path).is_err()
+                {
+                    continue;
+                }
+                if crate::fsutil::remove_dir_all_if_exists(&path).is_ok() {
+                    done.push(format!("{pdir}\\{name}"));
+                }
+            }
+        }
+        Ok(done)
+    }
 }
 
 /// One row of `generation`.

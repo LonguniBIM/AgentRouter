@@ -308,6 +308,12 @@ fn relogin(ui: &mut Ui, id: &str, label: &str) -> Then {
         "Sign in again to the same account. The new login is kept in a new folder and is used \
          only if it is the same account. The current login is kept either way.",
     );
+    // D36: the CLI may open the browser itself, where another account can be signed in.
+    ui.label(
+        "The sign-in may open your browser by itself, where another account can already be \
+         signed in: choose this account, or close that tab and open the link shown here in a \
+         private window.",
+    );
     ui.add_space(8.0);
     let mut then = Then::Stay;
     ui.horizontal(|ui| {

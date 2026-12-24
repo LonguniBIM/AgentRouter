@@ -2,7 +2,7 @@
 
 **Scope.** PLAN 5.6 §2, row M5, against SPEC 5.6 §5.3 (Add, with the Antigravity isolation protocol), §5.4 (Re-login), §5.5 (Hide and restore), §5.9 (no deletion of promoted generations) and §6.4 (profiles). SPEC 5.6 (`3C15BED8…0803`) and PLAN 5.6 (`B34DABAE…632C`) were checked at the start and at the end and are unchanged.
 
-**Result.** On fakes, in temporary data roots, T16, T17, T18, T40, T47 and T56 pass, and `scripts/check.ps1` exits 0 (211 tests passed, 0 failed, 18 ignored; the ignored ones are the real-CLI and real-window tests that need the Owner). The default logins are unchanged in every test that signs in. The Owner-run Antigravity Add on the real CLI is **prepared, not run**: see [M5-agy-add-owner-run.md](M5-agy-add-owner-run.md). M5 is therefore not ticked yet. SPEC questions Q42–Q47 below wait for the Owner.
+**Result.** On fakes, in temporary data roots, T16, T17, T18, T40, T47 and T56 pass, and `scripts/check.ps1` exits 0 (211 tests passed, 0 failed, 18 ignored; the ignored ones are the real-CLI and real-window tests that need the Owner). The default logins are unchanged in every test that signs in. The Owner-run Antigravity Add on the real CLI **passed** on `agy` 1.6.4: see [M5-agy-add-owner-run.md](M5-agy-add-owner-run.md). The Owner answered SPEC questions Q42–Q47 below as D33–D38 ([M5-owner-decisions.md](M5-owner-decisions.md)); amendment A6 ([AMD-20261224-16](../AMD-20261224-16-A6-M5-Decisions.md)) carries them and waits for the Owner's approval.
 
 ## What was built
 
@@ -27,9 +27,9 @@
 | T16 | `t16_failed_relogin_keeps_the_active_generation` (Codex: another account, same user in another workspace, timeout, cancel; Antigravity: another account, timeout, cancel; then a successful retry for both) | PASS |
 | T17 | `t17_successful_relogin_promotes_and_keeps_the_old_generation` (both providers, while a process has its working folder in `g1`; revision + 1 per promotion; nicknames in Vietnamese kept; `g1` byte-identical and its process still running; the cards read `g2`; Manage shows one old generation) | PASS |
 | T18 | `t18_hide_restart_restore` (engine: hide a Codex and an Antigravity card, restart, both still hidden and listed, revision unchanged (D8), restore, the right cards return and are read, credentials byte-identical); `t18_card_menu_hide_asks_and_only_hides`, `t18_manage_window_from_the_tab_row` (window) | PASS |
-| T40 | `t40_startup_deletes_the_unpromoted_generation` (an interrupted re-login with files in `g2`, for both providers, and one interrupted before its folder existed) | PASS |
+| T40 | `t40_startup_deletes_the_unpromoted_generation` (an interrupted re-login with files in `g2`, for both providers, and one interrupted before its folder existed; D33: an interrupted Add's folder in each provider is deleted, while a file, a name that is not an id, and a junction with its target outside are kept) | PASS |
 | T47 | `t47_promoted_generations_are_never_deleted`: a process on `g1` across promotions to `g2` and `g3` and a restart; the `codexHome` returned by `pick_doc` (`g1`), read successfully after two more promotions; a staged `g4` deleted at start; a reset claimed against `g2` (aborted by the restart rules, `g2` kept); a backup taken while `g1` was active. The store refuses to delete `g1`–`g3`. `t47_no_other_code_path_deletes_folders` locks the list of folder deletions in the product crates. | PASS |
-| T56 | `t56_agy_add_protocol` (success binds the key, every run in `g1` is a profile run and no default-login run sets the variable, a link is shown while the login waits; `PROFILE`; `MAIN_CHANGED` with its message; duplicate → pointer to the existing card; each deletes `g1`); `t56_agy_failure_reasons` (wrong account on Re-login deletes `g2`; 14 failure fixtures, unknown text, no session saved); `t56_unverified_agy_offers_no_add_or_relogin` (`agy` 1.6.2 and an unknown 9.9.9); `t56_relogin_dialog_and_link_as_text`, `t56_narrow_tab_row_keeps_add_in_a_menu` and the updated `t54_*` window tests | PASS |
+| T56 | `t56_agy_add_protocol` (success binds the key, every run in `g1` is a profile run and no default-login run sets the variable, a link is shown while the login waits; `PROFILE`; `MAIN_CHANGED` with its message; duplicate → pointer to the existing card; each deletes `g1`); `t56_agy_failure_reasons` (wrong account on Re-login deletes `g2`; 14 failure fixtures, unknown text, no session saved); `t56_unverified_agy_offers_no_add_or_relogin` (`agy` 1.6.2 and an unknown 9.9.9); `t56_relogin_dialog_and_link_as_text` (with the D36 browser warning), `t56_narrow_tab_row_keeps_add_in_a_menu` and the updated `t54_*` window tests | PASS |
 
 Earlier tests that changed with M5:
 - `t54_antigravity_tab_actions_follow_the_version`: on an isolation-verified `agy`, **Add…** and **Manage…** are now offered (they were Codex-only before M5).
@@ -41,17 +41,18 @@ Earlier tests that changed with M5:
 | Check | Result |
 |---|---|
 | `pwsh -NoProfile -File scripts/check.ps1` | exit 0: fmt, clippy `-D warnings`, 211 passed, 0 failed, 18 ignored |
-| Owner-run Antigravity Add on the real CLI | **Prepared, not run** ([procedure](M5-agy-add-owner-run.md), [check script](../../../scripts/m5/agy_add_check.py)) |
+| Owner-run Antigravity Add on the real CLI | **PASS** on `agy` 1.6.4, 2026-12-24 ([record](M5-agy-add-owner-run.md), [check script](../../../scripts/m5/agy_add_check.py)) |
 | Real CLIs used by this session | Read-only only: `agy login --help`, to see the login flags. No sign-in, no `-p`, no wake or reset. |
 
 ## Findings
 
 1. **`agy login` opens the browser itself.** `agy login --help` (1.6.4) lists `--no-browser`, which prints the URL but then expects the authorization code pasted on stdin. The app runs `agy login` (SPEC §5.3) with stdin closed, so `agy` opens the default browser. That tab can sign in a Google account that is already open there (the V10 trap). The app shows any link `agy` prints as text and never opens one. See Q45.
-2. **Not verified on the real CLI yet:** whether `agy login` runs at all without a console, and the real failure texts. The Owner run will show both.
+2. **The Owner run** showed that `agy login` 1.6.4 runs without a console and with stdin closed, and opens the browser itself. No failure was seen, so the real failure texts are still unverified (D37).
+3. **The check script printed a full key.** Its first "after" run printed the default unit's full key (a SHA-256 of the e-mail) in the published lines. The script now masks keys as `<acct:sha8>`; nothing was committed with the full key.
 
 ## SPEC questions for the Owner (Q42–Q47)
 
-Each states the interpretation implemented. Nothing in the SPEC or PLAN was changed.
+Each states the interpretation implemented. Nothing in the SPEC or PLAN was changed. **Answered:** the Owner took every proposal; Q42–Q47 are D33–D38 ([M5-owner-decisions.md](M5-owner-decisions.md)). For Q42 the start-up deletion of an interrupted Add's folder (D33) was added after the answer, with its test in T40.
 
 - **Q42. An interrupted Add leaves an unrecorded `g1`.** The catalog row of a new account can only be written once its identity is known, and a `generation` row needs that account row (foreign key). So an Add that is killed mid-login leaves `profiles\<provider>\<id>\g1` with no record. §5.4 deletes only generations "recorded in `generation` with `promotedAt = null`". Implemented: such a folder is **not** deleted at start-up; Add never reuses that id. Should start-up also delete folders under `profiles\` whose id is not in the catalog?
 - **Q43. "The default login did not change" on Codex Re-login (§5.4).** Implemented for Antigravity (protocol step 5). For Codex it is not checked at run time: a Codex login writes only to its `CODEX_HOME`, and there is no shared credential store. The tests check that `~/.codex` is byte-identical. Confirm, or ask for a run-time read of `~/.codex` before and after.

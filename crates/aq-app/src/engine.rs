@@ -548,6 +548,8 @@ impl Worker {
         store.apply_restart_rules(now_epoch())?;
         // §5.4: an interrupted re-login left an unpromoted generation; promoted ones stay (§5.9).
         store.cleanup_unpromoted_generations()?;
+        // D33: an interrupted Add left a folder whose id is not in the catalog.
+        store.cleanup_orphan_profiles()?;
         self.snap.old_generations = accounts::old_generations(&store);
         let settings = match Settings::load(&self.cfg.root) {
             Ok(s) => s.settings(),

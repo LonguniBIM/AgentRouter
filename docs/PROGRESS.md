@@ -66,8 +66,9 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - Re-login for both providers: `g<N+1>` is recorded unpromoted, promoted in one transaction only on a matching identity, and deleted otherwise.
     - Hide (with a confirmation) and restore; the full Manage window from the tab row.
     - Start-up deletion of unpromoted generations. No code path deletes a promoted generation; a test locks the list of folder deletions.
-  - **Open for the exit:** the Owner-run Antigravity Add on the real CLI is prepared, not run (`docs/review/evidence/M5-agy-add-owner-run.md`, `scripts/m5/agy_add_check.py`).
-  - **SPEC questions Q42–Q47** wait for the Owner (decisions continue at D33): an interrupted Add's unrecorded `g1`; the Codex default-login check on Re-login; reuse of failed generation numbers; the browser `agy login` opens by itself; unverified failure phrases; what Manage lists.
+    - Start-up deletion of folders left by an interrupted Add (D33).
+  - **Owner-run Antigravity Add on the real CLI (2026-12-24): PASS** on `agy` 1.6.4 (`docs/review/evidence/M5-agy-add-owner-run.md`). The new login is in `g1` only, the default login is unchanged, both model groups were read, and `profiles\` is user-only. `agy login` opened the browser by itself (D36).
+  - SPEC questions Q42–Q47 were answered by the Owner as **D33–D38** (`docs/review/evidence/M5-owner-decisions.md`), all as proposed. Amendment **A6** carries them into SPEC/PLAN 5.7 (`docs/review/AMD-20261224-16-A6-M5-Decisions.md`) and **waits for the Owner's approval**. M5 is ticked once A6 is approved and the branch is merged.
 - [ ] **M6a · Shim**
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.
