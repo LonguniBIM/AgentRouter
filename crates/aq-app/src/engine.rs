@@ -122,6 +122,8 @@ pub enum Cmd {
     Settings(Box<Settings>),
     Rename(String, Option<String>),
     SetHidden(String, bool),
+    /// The auto-switch opt-in of a managed Codex account (§4.1, §4.3).
+    SetAutoSwitch(String, bool),
     /// A dialog that pauses scheduling opened or closed (§6.2).
     Pause(bool),
     Register(Provider, PathBuf),
@@ -559,6 +561,10 @@ impl Worker {
             }
         };
         let mut rt = Runtime::new(self.cfg.clone(), store, settings)?;
+        // The GUI coordinator is the routing writer (§4.3).
+        rt.routing = true;
+        let r = rt.route(now_epoch());
+        self.note(r);
         self.snap.mode = Mode::Normal;
         // T29: the published state is on screen before the first read ends.
         self.sync(&rt);
@@ -569,6 +575,11 @@ impl Worker {
         let mut flow_cancel = Cancel::new();
         let mut paused = false;
         let mut last = Instant::now();
+        // §4.3: re-decide at least every 5 minutes, whatever the reads do.
+        let mut redecide =
+            tokio::time::interval(Duration::from_secs(crate::routing::REDECIDE_SECS));
+        redecide.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        redecide.tick().await;
         loop {
             let interval = Duration::from_secs(rt.interval() as u64);
             let running = matches!(self.snap.flow, Flow::Running(..));
@@ -593,6 +604,10 @@ impl Worker {
                            () = tokio::time::sleep_until(due.into()), if on => {
                                last = Instant::now();
                                rt.refresh_all(None);
+                           }
+                           _ = redecide.tick() => {
+                               let r = rt.route(now_epoch());
+                               self.note(r);
                            }
                            Some(m) = flow_rx.recv() => {
                                let now = now_epoch();
@@ -687,6 +702,10 @@ impl Worker {
                                }
                                Some(Cmd::SetHidden(id, hidden)) => {
                                    let r = rt.set_hidden(&id, hidden);
+                                   self.note(r);
+                               }
+                               Some(Cmd::SetAutoSwitch(id, on)) => {
+                                   let r = rt.set_auto_switch(&id, on);
                                    self.note(r);
                                }
                                Some(Cmd::Pause(p)) => {

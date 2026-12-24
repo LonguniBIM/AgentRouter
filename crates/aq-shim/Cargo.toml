@@ -1,8 +1,33 @@
 [package]
 name = "aq-shim"
-description = "`codex.exe` PATH shim (v0.2, ADR 0004). Placeholder in v0.1."
+description = "`codex.exe` PATH shim and the `aq run codex` launcher (v0.2, SPEC §5.7, ADR 0004)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+name = "aq_shim"
+path = "src/lib.rs"
+
+# Packaged as `codex.exe` (PLAN §7.1); the build name keeps a test build out of every PATH search.
+[[bin]]
+name = "aq-shim"
+path = "src/main.rs"
+
+[dependencies]
+aq-core.workspace = true
+aq-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Environment", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
+
+[features]
+# Test-only: `AQ_TEST_SHIM_MATRIX` names a capability matrix file that replaces the built-in one,
+# so tests can mark the fake's version as wrapped. A release build has no such switch.
+test-matrix = []
+
+[dev-dependencies]
+aq-shim = { path = ".", features = ["test-matrix"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+tempfile = "3"

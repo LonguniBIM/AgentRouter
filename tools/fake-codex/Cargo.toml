@@ -8,3 +8,4 @@ publish.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Environment"] }

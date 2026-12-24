@@ -178,6 +178,7 @@ dependencies = [
  "aq-core",
  "aq-providers",
  "aq-store",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",
@@ -203,6 +204,7 @@ dependencies = [
  "aq-app",
  "aq-core",
  "aq-providers",
+ "aq-shim",
  "aq-store",
  "rusqlite",
  "serde_json",
@@ -261,6 +263,16 @@ dependencies = [
 [[package]]
 name = "aq-shim"
 version = "0.1.0"
+dependencies = [
+ "aq-core",
+ "aq-shim",
+ "aq-store",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windows",
+]
 
 [[package]]
 name = "aq-store"
@@ -1199,6 +1211,7 @@ name = "fake-codex"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

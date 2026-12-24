@@ -71,7 +71,11 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - **Owner-run Antigravity Add on the real CLI (2026-12-24): PASS** on `agy` 1.6.4 (`docs/review/evidence/M5-agy-add-owner-run.md`). The new login is in `g1` only, the default login is unchanged, both model groups were read, and `profiles\` is user-only. `agy login` opened the browser by itself (D36).
   - SPEC questions Q42–Q47 were answered by the Owner as **D33–D38** (`docs/review/evidence/M5-owner-decisions.md`), all as proposed. Amendment **A6** carries them into SPEC/PLAN 5.7 (`docs/review/AMD-20261224-16-A6-M5-Decisions.md`); the Owner **approved it on 2026-12-24** (`docs/review/AMD-20261224-16-A6-Approval.md`), so SPEC/PLAN 5.7 are authoritative.
   - **Done (2026-12-24).** Exit criteria met; PR #5 merged as `f78e765`.
-- [ ] **M6a · Shim**
+- [ ] **M6a · Shim** — the gates are V6a and V6b.
+  - **Built and tested on fakes (2026-12-25), branch `claude/m6a-shim-b44491`:** T31–T33, T36, T39, T41, T46 and T52 pass in temporary data roots; V6b passes with `fake-codex` as the real binary (byte-identical argv, stdin, stdout, stderr, exit code; p95 overhead 15.5 ms pass-through and 18.4 ms with a target over 200 launches); `scripts/check.ps1` exits 0. See `docs/review/evidence/M6a-shim-report.md`.
+    - Routing writer in the GUI coordinator (§4.3); the shim's one-transaction read snapshot and contract; real-binary resolution (npm `codex` never wrapped); config copy; launch and pass-through; `aq run codex`; `aq shim enable | disable | status` for the User PATH entry.
+    - The built-in matrix keeps `shimWraps: false` until V6a passes (Q54), so a shipped shim only passes through.
+  - **Open:** V6a (real placement across PowerShell 7, Windows PowerShell 5.1, cmd, Git Bash and Python) is prepared as `scripts/m6a/v6a-placement.ps1` and needs the Owner's yes, because it changes the real User PATH (restored afterwards). SPEC questions Q48–Q57 await the Owner (decisions from D39, amendment A7).
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.

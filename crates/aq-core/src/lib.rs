@@ -6,6 +6,7 @@
 //! - [`eligibility`]: advisory, routing and reset eligibility §3.4/§4.1
 //! - [`ranking`]: recommendation and ranking §4.2
 //! - [`routing`]: routing target decision table §4.3
+//! - [`shim`]: the shim read-snapshot contract §4.3
 //! - [`learning`], [`runway`]: §4.5 and §4.4
 //! - [`idle`]: idle 5h detection §3.1/§3.2
 //! - [`wake`], [`reset`]: wake gate (§5.6) and reset ledger (§5.8) state machines
@@ -27,6 +28,7 @@ pub mod ranking;
 pub mod reset;
 pub mod routing;
 pub mod runway;
+pub mod shim;
 pub mod validity;
 pub mod wake;
 
