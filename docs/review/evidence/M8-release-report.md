@@ -5,7 +5,10 @@
 **Result.** On the final package, every M8 exit test passes, along with V2, V8 (as accepted by D1), `scripts/check.ps1`, `cargo audit`, `cargo deny` and the PLAN §7.4 read-only check against the real CLIs. The Owner answered Q33–Q39 as D23–D29 ([M8-owner-decisions.md](M8-owner-decisions.md)), and D23, D25 and D26 are implemented with tests.
 
 The v0.1 part of M8 is **not** ticked, for two reasons:
-- **V9 fails on the final build.** It passed on the build before D23/D25/D26 (`aq-gui.exe` `8E5463EE`). On the final build it failed 2 of 2 runs: committed memory spread 8.29% and 8.12% against a 5% limit, and some Antigravity makespans over 20.8 s. The cause is not known; the changed code does not run in a refresh cycle. See `V9-result-M8.md`.
+- **V9 is not reliably met on the final build.** It passed 1 of 4 runs; the build without D23/D25/D26 passed 3 of 3.
+  - In an A/B run on an idle machine (A, B, B, A), both builds show committed memory rising by about 2 MiB over 26 cycles. Three of the B runs added a step of 2–3 MiB and crossed the 5% limit.
+  - The code that differs does not run while the window is the writer, so the cause is not known.
+  - Next step: a 120-cycle run to see whether the rise levels off. See `V9-result-M8.md`.
 - **Amendment A5 is not approved yet.** It carries D23, D25 and D26 into the SPEC text.
 
 ## How the tests run
@@ -57,7 +60,7 @@ The driver was checked to be in use: with a wrong `AQ_E2E_DRIVER` path, 10 of th
 |---|---|---|
 | V2 | `t06b_*` and `t08_*` in `check.ps1`; `v2_real_window_rename_and_restart` on the final packaged `aq-gui.exe` (`AQ_GUI_EXE`) | PASS, 2 of 3 runs. The first run on the final build lost the precomposed nickname; it ran right after a package build, while the machine was busy. The two reruns stored both forms byte for byte. The Owner's hand checks of 2026-12-24 stand (`V2-result.md`). The flaky run is a follow-up. |
 | V8 | `t26_harness_reproduces_v8_sim`, `t26_rotation_not_worse_than_accepted_v8` | Unchanged: FAIL under the no-margin rule, kept by the Owner (D1). The regression lock passes. |
-| V9 | `v9_start_up`, `v9_thirty_cycles` on the packaged `aq-gui.exe`; D22 criterion (committed private memory, process `aq-gui.exe` only) | **FAIL on the final build** (2 of 2 runs: memory 8.29% / 8.12%, Antigravity makespan up to 22.4 s). It was PASS on build `8E5463EE`: first unit 2.47 s, makespans 10.26 / 19.56 s, memory 3.47%. See `V9-result-M8.md`. |
+| V9 | `v9_start_up`, `v9_thirty_cycles` on the packaged `aq-gui.exe`; D22 criterion (committed private memory, process `aq-gui.exe` only) | **Not reliably met on the final build**: 1 of 4 PASS (memory 8.29%, 8.12%, 8.45%, 4.27%). Without D23/D25/D26 it was 3 of 3 PASS (3.47%, 3.54%, 3.41%). See the A/B section in `V9-result-M8.md`. |
 | V1, V10 | not re-run; capability matrix unchanged (`capability-matrix.json` SHA-256 `96164E21…C9D3`) | PASS as recorded |
 | V3–V7 | not part of v0.1 | — |
 | PLAN §7.4 real-CLI check | read-only, default login plus one registered account (Owner-approved, below) | PASS |

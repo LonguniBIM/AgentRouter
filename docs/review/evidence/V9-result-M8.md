@@ -13,7 +13,28 @@
 > - Nothing in the changed code explains the rise in committed memory.
 > - The run on `8E5463EE` also rose slightly, from 55.8 to 57.7 MiB.
 >
-> **V9 is not met on the final build.** The next step is an A/B run on one quiet machine: the final build, and the same build without D23/D25/D26. It will separate a code cause from a machine cause. Logs: `target\m8\v9-thirty-2.log` and `target\m8\v9-thirty-3.log` (not committed).
+> **A/B run (2026-12-24).**
+>
+> *Setup.*
+> - Variant A is the final commit `265d4d4` with D23, D25 and D26 switched off: Add creates the folder as before, `activate` skips the pre-check, and readers never open immutable. It was built by `scripts/package.ps1` in a separate worktree. `aq-gui.exe` is 10,723,840 bytes, SHA-256 `50426366…7AB6`.
+> - B is the final package, `6AB252CE…027F`.
+> - Four runs, back to back, on an idle machine: A, B, then B, A.
+>
+> | Run | Build | Committed memory, cycles 5–30 | Antigravity makespan, worst | Result |
+> |---|---|---|---|---|
+> | AB-1 | A | 3.54% (56.0 → 58.0 MiB) | 18.66 s | PASS |
+> | AB-2 | B | 8.45% (55.3 → 60.0 MiB; one step of +2.7 MiB at cycle 21) | 19.66 s | FAIL (memory only) |
+> | AB-3 | B | 4.27% (55.4 → 57.8 MiB) | 18.60 s | PASS |
+> | AB-4 | A | 3.41% (55.0 → 56.9 MiB) | 18.60 s | PASS |
+>
+> *What the eight runs show.* Earlier runs are included: the first M8 run, and runs 2 and 3 above.
+> - A or its equal (`8E5463EE`): 3 of 3 PASS, at 3.4–3.5%.
+> - B: 1 of 4 PASS. The spreads were 8.29%, 8.12%, 8.45% and 4.27%.
+> - Within each A/B pair the timings are the same. The machine was idle for AB-1 to AB-4, so the makespan failures of runs 2 and 3 came from load on the machine.
+> - Committed memory rises in **every** run of both builds, by about 2 MiB over 26 cycles. Three of the B runs added a step of 2–3 MiB, and none of the A runs did. A step like that is enough to cross 5%, which is about 2.8 MiB.
+> - None of the code that differs between A and B runs while the window is the writer. It runs only in Add, in `activate`, and during a recovery. So the A/B runs do not show a code path that allocates. The difference may be chance in when the heap commits a new segment, and four runs cannot tell that apart from a real effect.
+>
+> **Conclusion: V9 is not reliably met on the final build** (1 of 4). The slow rise is common to both builds. It is the finding to explain before v0.1. Next step: one long run of 120 cycles (2 h) on B, which shows whether committed memory levels off (allocator) or keeps rising (leak). Logs: `target\m8\v9-ab-{A,B,B2,A2}.log` (not committed).
 
 PLAN 5.5 §3, V9, measured again in M8 on the packaged `dist\ai-quota-0.1.0\aq-gui.exe` (SHA-256 `8E5463EE…A18C`, release profile, `--locked`), selected with `AQ_GUI_EXE`. Fakes with seed 20261222, the same lab as `V9-result.md`: N = 14 Codex and 8 Antigravity, auto-refresh 1 min, 30 cycles, window visible at 100%. Memory is committed private memory of the `aq-gui.exe` process only (D22). Nothing heavy ran on the machine during the measurement.
 

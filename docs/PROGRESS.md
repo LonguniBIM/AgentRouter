@@ -77,7 +77,10 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - D25: a read-only build refuses `activate` with exit 7;
     - D26: an immutable reader during recovery.
   - Open before the v0.1 release:
-    1. **V9 fails on the final build**, 2 of 2 runs: committed memory spread 8.29% and 8.12% against a 5% limit, and Antigravity makespans over the limit. It was PASS on the build before D23/D25/D26. The next step is an A/B run on a quiet machine (`V9-result-M8.md`).
+    1. **V9 is not reliably met on the final build**, 1 of 4 runs; the build without D23/D25/D26 passed 3 of 3.
+       - An A/B run on an idle machine shows committed memory rising about 2 MiB per 30 cycles in both builds, with occasional steps of 2–3 MiB in the final build.
+       - The changed code does not run in a refresh cycle.
+       - Next step: a 120-cycle run (`V9-result-M8.md`).
     2. Amendment A5, which carries D23, D25 and D26 into the SPEC, needs the Owner's approval.
 
 
