@@ -17,7 +17,7 @@ use std::time::Duration;
 fn recover_with(root: &DataRoot, branch: Branch, hooks: &dyn aq_store::hooks::Hooks) -> Outcome {
     let ch = Choose(branch);
     let env = recovery::Env::new(hooks, &ch);
-    recovery::run(root, EPOCH + 1, NOW, None, &env).unwrap()
+    e2e::recovery_run(root, EPOCH + 1, NOW, &env).unwrap()
 }
 
 /// Runs to the end; at R8 (promoted, before R9 changes the live file) the live database's
@@ -764,7 +764,7 @@ fn t51_l_unreadable_refuses_merge_forward() {
     let ch = Choose(Branch::MergeForward);
     let hooks = FailAt::none();
     let env = recovery::Env::new(&hooks, &ch);
-    assert!(recovery::run(&r.root, EPOCH, NOW, None, &env).is_err());
+    assert!(e2e::recovery_run(&r.root, EPOCH, NOW, &env).is_err());
     // Nothing promoted; the gates stay closed.
     assert!(!r.root.state_db().exists());
     assert!(Admission::enter(&r.root, Duration::from_millis(50)).is_err());

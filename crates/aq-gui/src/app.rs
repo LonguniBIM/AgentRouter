@@ -13,6 +13,7 @@ use aq_app::{Config, board::Card};
 use aq_core::display::{GRID_MARGIN, grid_columns};
 use aq_core::model::{Epoch, Provider};
 use aq_core::runway::Assumption;
+use aq_providers::capabilities::Cli;
 use aq_store::settings::Settings;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Frame, Key, Layout, Margin, Modifiers, Panel,
@@ -785,11 +786,18 @@ impl App {
             && !s.agy_isolated(&self.cfg)
             && let Some(ver) = s.versions.get(&tab)
         {
+            // A version listed as `not_isolated` is known to share one login (C11); a version
+            // missing from the matrix has simply not passed V10 yet (§3.2 `isolation_unverified`).
+            let known = self.cfg.matrix.entry(Cli::Agy, ver).is_some();
+            let why = if known {
+                format!("agy {ver} keeps one login for the whole PC")
+            } else {
+                format!("agy {ver} is not yet verified to keep logins apart")
+            };
             v.push(Banner {
                 color: theme::MUTED,
                 text: format!(
-                    "agy {ver} keeps one login for the whole PC, so only the default account is \
-                     read and no account can be added."
+                    "{why}, so only the default account is read and no account can be added."
                 ),
                 button: None,
                 command: None,

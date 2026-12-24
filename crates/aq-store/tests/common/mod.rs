@@ -2,6 +2,8 @@
 //! touches `%LOCALAPPDATA%\AI-Quota`, `~/.codex` or the real `USERPROFILE`.
 #![allow(dead_code, clippy::too_many_arguments)]
 
+pub mod e2e;
+
 use aq_store::hooks::Hooks;
 use aq_store::journal::{Branch, Choice, Classification};
 use aq_store::lock::WriterLock;

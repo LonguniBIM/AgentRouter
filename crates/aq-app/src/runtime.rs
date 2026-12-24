@@ -52,6 +52,8 @@ pub struct Finished {
 /// One refresh cycle, for the performance budget (V9).
 #[derive(Debug, Clone)]
 struct Cycle {
+    /// Correlation id of the cycle's log rows (§6.6).
+    id: String,
     started: Instant,
     first_ms: Option<u128>,
     applied: usize,
@@ -84,10 +86,26 @@ pub struct Runtime {
     /// The CLI versions seen by the latest reads.
     pub versions: HashMap<Provider, String>,
     cycle: Option<Cycle>,
+    cycles: u64,
 }
 
 pub fn now_epoch() -> Epoch {
     aq_store::now_epoch()
+}
+
+fn read_error_kind(e: &aq_providers::ReadError) -> &'static str {
+    use aq_providers::ReadError as R;
+    match e {
+        R::Timeout => "timeout",
+        R::Cancelled => "cancelled",
+        R::Spawn(_) => "spawn",
+        R::Provider(_) => "provider",
+        R::Malformed(_) => "malformed",
+        R::Auth(_) => "auth",
+        R::Refused(_) => "refused",
+        R::IsolationUnverified(_) => "isolation_unverified",
+        R::IdentityChanged => "identity_changed",
+    }
 }
 
 fn app_version() -> String {
@@ -133,6 +151,7 @@ impl Runtime {
             prev_idle: HashMap::new(),
             versions,
             cycle: None,
+            cycles: 0,
         };
         let interval = rt.interval();
         rt.coord
@@ -215,7 +234,9 @@ impl Runtime {
     pub fn refresh_all(&mut self, provider: Option<Provider>) {
         let now = now_epoch();
         if self.cycle.is_none() {
+            self.cycles += 1;
             self.cycle = Some(Cycle {
+                id: format!("refresh-{now:x}-{:x}", self.cycles),
                 started: Instant::now(),
                 first_ms: None,
                 applied: 0,
@@ -460,8 +481,10 @@ impl Runtime {
         let _ = self.store.log(&LogEntry {
             ts: now,
             app_version: app_version(),
+            correlation_id: Some(c.id.clone()),
             component: "coordinator".into(),
             event: "refresh.cycle".into(),
+            stage: Some("refresh".into()),
             outcome: Some(format!(
                 "applied {} failed {} firstMs {} makespanMs {} codexMs {} agyMs {}",
                 c.applied,
@@ -513,6 +536,21 @@ impl Runtime {
                     .as_str()
                     .unwrap_or("error")
                     .to_string();
+                // A failed attempt is logged; the store sanitizes every field (§6.8).
+                let _ = self.store.log(&LogEntry {
+                    ts: now,
+                    correlation_id: self.cycle.as_ref().map(|c| c.id.clone()),
+                    app_version: app_version(),
+                    component: "coordinator".into(),
+                    event: "read.failed".into(),
+                    unit: Some(unit.clone()),
+                    stage: Some("read".into()),
+                    // The kind only: a CLI's own message can name folders of this PC.
+                    reason: Some(read_error_kind(e).into()),
+                    outcome: Some(status.clone()),
+                    freshness: Some("stale".into()),
+                    ..LogEntry::default()
+                });
                 for grp in groups {
                     self.prev_idle.remove(&(unit.clone(), grp.clone()));
                     self.store.publish(&Attempt {

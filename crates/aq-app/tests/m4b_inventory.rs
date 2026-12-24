@@ -159,6 +159,27 @@ fn t15_add_account_and_duplicates() {
             .unwrap()
             .is_dir()
     );
+    // D23 (SPEC §6.8): `profiles\` keeps only the user's entry, and nothing is inherited from
+    // the parent folder; g1 and the files the CLI wrote there inherit only that entry.
+    let profiles = aq_store::acl::access_of(&lab.cfg.root.profiles_dir()).unwrap();
+    assert!(
+        profiles.protected && profiles.user_only && profiles.entries == 1,
+        "{profiles:?}"
+    );
+    let g1 = lab
+        .cfg
+        .root
+        .managed_generation_dir("codex", "codex-acc1", 1)
+        .unwrap();
+    assert!(aq_store::acl::access_of(&g1).unwrap().user_only);
+    for f in std::fs::read_dir(&g1).unwrap() {
+        let f = f.unwrap().path();
+        assert!(
+            aq_store::acl::access_of(&f).unwrap().user_only,
+            "{}",
+            f.display()
+        );
+    }
 
     // Duplicates point to the existing card, or to the restore path.
     for (n, id, hidden, external) in [
@@ -363,13 +384,24 @@ fn t44_register_existing_profiles() {
     odd.missing_account_id = true;
     let odd = lab.codex_folder("odd", &odd.scenario());
     assert_eq!(fail(Provider::Codex, &odd), FlowError::IdentityUnverified);
-    assert!(matches!(
+    // Q40: a registered folder is refused by its path, before any read.
+    assert_eq!(
         fail(Provider::Codex, &homes[0]),
-        FlowError::AlreadyKnown { external: true, .. }
-    ));
-    assert!(matches!(
+        FlowError::FolderInUse {
+            label: "Ext 1".into()
+        }
+    );
+    assert_eq!(
         fail(Provider::Antigravity, &agy[0]),
-        FlowError::AlreadyKnown { .. }
+        FlowError::FolderInUse {
+            label: "Ext 1".into()
+        }
+    );
+    // The same login in another folder is still a duplicate while its card's folder holds it.
+    let copy = lab.codex_folder("acc1-copy", &Cx::new(1, (20.0, 3), (40.0, 90)).scenario());
+    assert!(matches!(
+        fail(Provider::Codex, &copy),
+        FlowError::AlreadyKnown { external: true, .. }
     ));
 
     let after: Vec<_> = all.iter().map(|p| hashes(p)).collect();
@@ -588,4 +620,83 @@ fn t55_identity_change_discards_the_read() {
         );
         assert_eq!(c.focused().status, "Read discarded: the login changed");
     }
+}
+
+/// Q40 and Q41: a folder is registered once; a card whose folder now holds another login moves
+/// to the folder that holds its own login, and keeps its id and name.
+#[test]
+fn t44_register_moves_a_card_whose_folder_changed_login() {
+    let lab = Lab::new();
+    let a = lab.agy_folder("a", &agy_fixture()[1].scenario());
+    let b = lab.agy_folder("b", &agy_fixture()[2].scenario());
+    let e = start(&lab);
+    wait_for("start", 30, || settled(&e));
+    for (dir, label) in [(&a, "Ext 1"), (&b, "Ext 2")] {
+        assert_eq!(
+            flow(&e, Cmd::Register(Provider::Antigravity, dir.clone())),
+            Flow::Done {
+                kind: FlowKind::Register,
+                label: label.into()
+            }
+        );
+    }
+    wait_for("both read", 40, || {
+        settled(&e)
+            && ["agy-ext1", "agy-ext2"]
+                .iter()
+                .all(|id| attempt(&e.snapshot(), id) == Some(AttemptStatus::Ok))
+    });
+
+    // Folder a now holds another account (the user signed in there again), and Ext 1's login
+    // is in folder c.
+    lab.write(&a, "fake-agy.json", &agy_fixture()[6].scenario());
+    let c = lab.agy_folder("c", &agy_fixture()[1].scenario());
+    e.send(Cmd::Refresh(Some(Provider::Antigravity)));
+    wait_for("identity_changed", 30, || {
+        settled(&e) && attempt(&e.snapshot(), "agy-ext1") == Some(AttemptStatus::IdentityChanged)
+    });
+
+    // Ext 2's login copied elsewhere is still a duplicate: its card's folder holds it.
+    let b2 = lab.agy_folder("b2", &agy_fixture()[2].scenario());
+    assert!(matches!(
+        flow(&e, Cmd::Register(Provider::Antigravity, b2)),
+        Flow::Failed(FlowKind::Register, FlowError::AlreadyKnown { .. })
+    ));
+
+    // Register c: Ext 1 moves there, keeps its id and name, and reads again.
+    assert_eq!(
+        flow(&e, Cmd::Register(Provider::Antigravity, c.clone())),
+        Flow::Done {
+            kind: FlowKind::Register,
+            label: "Ext 1".into()
+        }
+    );
+    wait_for("Ext 1 reads from c", 40, || {
+        settled(&e) && attempt(&e.snapshot(), "agy-ext1") == Some(AttemptStatus::Ok)
+    });
+    // Folder a is free again, and its new login becomes a card of its own.
+    assert_eq!(
+        flow(&e, Cmd::Register(Provider::Antigravity, a.clone())),
+        Flow::Done {
+            kind: FlowKind::Register,
+            label: "Ext 3".into()
+        }
+    );
+    // c is now in use by Ext 1.
+    assert_eq!(
+        flow(&e, Cmd::Register(Provider::Antigravity, c)),
+        Flow::Failed(
+            FlowKind::Register,
+            FlowError::FolderInUse {
+                label: "Ext 1".into()
+            }
+        )
+    );
+    wait_for("all read", 40, || {
+        settled(&e)
+            && ["agy-ext1", "agy-ext2", "agy-ext3"]
+                .iter()
+                .all(|id| attempt(&e.snapshot(), id) == Some(AttemptStatus::Ok))
+    });
+    assert_eq!(cards(&lab, &e.snapshot(), Provider::Antigravity).len(), 3);
 }

@@ -10,7 +10,7 @@ use aq_providers::agy::{AgyReader, AgyTarget};
 use aq_providers::capabilities::Cli;
 use aq_providers::codex::{CodexIdentity, CodexReader, LoginError};
 use aq_providers::{Cancel, ReadError};
-use aq_store::store::NewAccount;
+use aq_store::store::{AccountRow, NewAccount};
 use aq_store::{DataRoot, Store};
 use std::path::{Path, PathBuf};
 
@@ -26,6 +26,10 @@ pub enum FlowError {
         label: String,
         hidden: bool,
         external: bool,
+    },
+    /// The folder is already registered for another card (Q40).
+    FolderInUse {
+        label: String,
     },
     CliMissing(&'static str),
     CliUnsupported {
@@ -56,6 +60,9 @@ impl FlowError {
                 ..
             } => format!("Already registered as {label}."),
             FlowError::AlreadyKnown { label, .. } => format!("Already in the list as {label}."),
+            FlowError::FolderInUse { label } => {
+                format!("This folder is already registered as {label}.")
+            }
             FlowError::CliMissing(c) => format!("The {c} command was not found on this PC."),
             FlowError::CliUnsupported { cli, version } => {
                 format!("{cli} {version} is not supported for this.")
@@ -215,15 +222,86 @@ pub fn known(store: &Store, v: &Verified) -> Result<(), FlowError> {
     }
 }
 
-/// Stores a verified external folder. Returns the new id and label.
+/// Two folder paths name the same folder: Windows paths compare without case, and a trailing
+/// separator does not count.
+fn same_folder(a: &str, b: &str) -> bool {
+    let n = |p: &str| {
+        p.trim_end_matches(['\\', '/'])
+            .replace('/', "\\")
+            .to_lowercase()
+    };
+    n(a) == n(b)
+}
+
+/// Q40: a folder holds one login, so it is registered for at most one card.
+pub fn folder_in_use(accounts: &[AccountRow], dir: &Path) -> Result<(), FlowError> {
+    let d = dir.to_string_lossy();
+    match accounts.iter().find(|a| {
+        a.external_path
+            .as_deref()
+            .is_some_and(|p| same_folder(p, &d))
+    }) {
+        None => Ok(()),
+        Some(a) => Err(FlowError::FolderInUse {
+            label: a.nickname.clone().unwrap_or_else(|| a.label.clone()),
+        }),
+    }
+}
+
+/// Q41: the registered card that already has this identity, but in another folder that no longer
+/// holds it. The old folder is checked with one more verification read: it must have no login,
+/// or another account's. Any other outcome (the same account, a failed read, no CLI) keeps the
+/// card where it is, and Register then reports the duplicate.
+pub async fn moved_card(
+    cfg: &Config,
+    codex: &CodexReader,
+    agy: &AgyReader,
+    accounts: &[AccountRow],
+    v: &Verified,
+    dir: &Path,
+    cancel: &Cancel,
+) -> Option<String> {
+    let provider = crate::model::provider_name(v.provider);
+    let a = accounts.iter().find(|a| {
+        a.provider == provider && a.stable_identity == v.identity && a.kind == "external"
+    })?;
+    let old = a.external_path.as_deref()?;
+    if same_folder(old, &dir.to_string_lossy()) {
+        return None;
+    }
+    let gone = match check_folder(&cfg.root, v.provider, Path::new(old)) {
+        Err(FlowError::NoLogin | FlowError::NotAFolder) => true,
+        Err(_) => false,
+        Ok(d) => match verify(cfg, codex, agy, v.provider, &d, cancel).await {
+            Ok(other) => other.identity != v.identity,
+            Err(FlowError::NoLogin) => true,
+            Err(_) => false,
+        },
+    };
+    gone.then(|| a.id.clone())
+}
+
+/// Stores a verified external folder. Returns the id and label. With `moved` (from
+/// [`moved_card`]), the existing card is pointed at this folder instead of adding a new one.
 pub fn register(
     store: &Store,
     v: &Verified,
     dir: &Path,
     now: i64,
+    moved: Option<&str>,
 ) -> Result<(String, String), FlowError> {
-    known(store, v)?;
     let e = |e: aq_store::Error| FlowError::Store(e.to_string());
+    folder_in_use(&store.accounts().map_err(e)?, dir)?;
+    if let Some(id) = moved {
+        let a = store.account(id).map_err(e)?;
+        if a.kind == "external" && a.stable_identity == v.identity {
+            store
+                .set_external_path(id, &dir.to_string_lossy(), now)
+                .map_err(e)?;
+            return Ok((a.id, a.nickname.unwrap_or(a.label)));
+        }
+    }
+    known(store, v)?;
     let (id, label) = next_name(store, v.provider, true).map_err(e)?;
     store
         .add_account(
@@ -258,7 +336,9 @@ impl Pending {
             .root()
             .managed_generation_dir(crate::model::provider_name(provider), &id, 1)
             .map_err(|p| FlowError::Store(p.to_string()))?;
-        std::fs::create_dir_all(&dir).map_err(|e| FlowError::Store(e.to_string()))?;
+        // User-only access (SPEC §6.8, D23): the CLI writes its credentials here.
+        aq_store::acl::create_private_dir(&store.root().profiles_dir(), &dir)
+            .map_err(|e| FlowError::Store(e.to_string()))?;
         Ok(Pending {
             provider,
             id,

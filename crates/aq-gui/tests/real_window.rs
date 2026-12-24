@@ -42,10 +42,14 @@ impl Drop for Gui {
 }
 
 /// The window as shipped: built on its own, because a test build of the same program carries the
-/// test renderer too.
+/// test renderer too. `AQ_GUI_EXE` names a packaged `aq-gui.exe` instead (M8: the gates are
+/// measured on the release package).
 fn shipped() -> &'static PathBuf {
     static EXE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     EXE.get_or_init(|| {
+        if let Some(exe) = std::env::var_os("AQ_GUI_EXE").filter(|v| !v.is_empty()) {
+            return PathBuf::from(exe);
+        }
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let s = Command::new(cargo)

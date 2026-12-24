@@ -585,3 +585,21 @@ fn t54_antigravity_tab_actions_follow_the_version() {
         shot(&mut h, &format!("antigravity-tab-agy-{version}"));
     }
 }
+
+/// T54, A2: a version missing from the matrix has not passed V10. The tab still offers only
+/// Refresh, but the banner says the version is unverified rather than that it shares one login.
+#[test]
+fn t54_unknown_agy_version_banner_says_unverified() {
+    let version = "9.9.9";
+    let (h, _) = fixture_with(normal(), 1.0, |s| {
+        s.settings.tab = "antigravity".into();
+        s.versions.insert(Provider::Antigravity, version.into());
+    });
+    assert!(h.query_by_label("Register existing…").is_none());
+    let unverified = format!("agy {version} is not yet verified to keep logins apart");
+    assert!(h.query_by_label_contains(&unverified).is_some());
+    assert!(
+        h.query_by_label_contains(&format!("agy {version} keeps one login"))
+            .is_none()
+    );
+}
