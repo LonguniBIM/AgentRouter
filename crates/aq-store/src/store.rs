@@ -478,6 +478,157 @@ impl Store {
         let a = self.account(id)?;
         Ok(self.root.managed_generation_dir(&a.provider, id, n)?)
     }
+
+    // --- generations (§5.4, §5.9) ------------------------------------------------------
+
+    /// Every generation row of an account, oldest first.
+    pub fn generations(&self, id: &str) -> Result<Vec<GenerationRow>> {
+        crate::paths::validate_id(id)?;
+        let mut stmt = self.conn.prepare(
+            "SELECT account_id, n, promoted_at, created_at FROM generation
+             WHERE account_id = ?1 ORDER BY n",
+        )?;
+        let rows = stmt.query_map([id], GenerationRow::from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Re-login step 1 (§5.4): records `g<N+1>` of a managed account, **unpromoted**, before its
+    /// folder exists, so an interrupted re-login is always found at the next start. N is the
+    /// highest generation ever recorded for the account. No catalog change: the revision stays.
+    pub fn begin_generation(&self, id: &str, now: i64) -> Result<u32> {
+        self.require_writer()?;
+        let a = self.account(id)?;
+        if a.kind != "managed" {
+            return Err(Error::Invalid(format!("{id} is not a managed account")));
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let n: u32 = tx.query_row(
+            "SELECT IFNULL(MAX(n), 0) + 1 FROM generation WHERE account_id = ?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        tx.execute(
+            "INSERT INTO generation (account_id, n, promoted_at, created_at, updated_at)
+             VALUES (?1, ?2, NULL, ?3, ?3)",
+            params![id, n, now],
+        )?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Re-login success (§5.4): in one transaction, mark `g<n>` promoted, make it the active
+    /// generation and increment `catalog.revision`. Nickname, settings, opt-ins, gates and the
+    /// bound identity are untouched. Only an unpromoted generation can be promoted.
+    pub fn promote_generation(&self, id: &str, n: u32, now: i64) -> Result<()> {
+        self.require_writer()?;
+        crate::paths::validate_id(id)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let changed = tx.execute(
+            "UPDATE generation SET promoted_at = ?3, updated_at = ?3
+             WHERE account_id = ?1 AND n = ?2 AND promoted_at IS NULL",
+            params![id, n, now],
+        )?;
+        if changed != 1 {
+            return Err(Error::NoRowChanged(format!("unpromoted g{n} of {id}")));
+        }
+        let changed = tx.execute(
+            "UPDATE account SET active_generation = ?2, updated_at = ?3
+             WHERE id = ?1 AND kind = 'managed'",
+            params![id, n, now],
+        )?;
+        if changed != 1 {
+            return Err(Error::UnknownId(id.to_string()));
+        }
+        tx.execute(
+            "UPDATE catalog SET revision = revision + 1 WHERE id = 1",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Deletes an **unpromoted** generation: its folder, then its row (§5.4 on mismatch, cancel
+    /// or error; §5.4 start-up cleanup). A promoted generation is never deleted (§5.9, R3
+    /// DR-006): the row is re-checked first, and a promoted or active one is refused. The folder
+    /// must validate as a managed path under the data root (no reparse point on the way).
+    pub fn discard_generation(&self, id: &str, n: u32) -> Result<()> {
+        self.require_writer()?;
+        let a = self.account(id)?;
+        let promoted: Option<Option<i64>> = self
+            .conn
+            .query_row(
+                "SELECT promoted_at FROM generation WHERE account_id = ?1 AND n = ?2",
+                params![id, n],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match promoted {
+            None => return Err(Error::UnknownId(format!("{id}/g{n}"))),
+            Some(Some(_)) => {
+                return Err(Error::Invalid(format!(
+                    "g{n} of {id} is promoted and is never deleted"
+                )));
+            }
+            Some(None) => {}
+        }
+        if a.active_generation == Some(n) {
+            return Err(Error::Invalid(format!("g{n} of {id} is active")));
+        }
+        let dir = self.root.managed_generation_dir(&a.provider, id, n)?;
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        self.conn.execute(
+            "DELETE FROM generation WHERE account_id = ?1 AND n = ?2 AND promoted_at IS NULL",
+            params![id, n],
+        )?;
+        Ok(())
+    }
+
+    /// Start-up cleanup (§5.4): while holding the writer lock, delete every generation recorded
+    /// with `promotedAt = null`. Login children run in the writer's kill-on-close Job Object and
+    /// only the writer runs them, so none of them can still be running. Returns what was deleted;
+    /// a generation that could not be deleted stays recorded and is tried again next time.
+    pub fn cleanup_unpromoted_generations(&self) -> Result<Vec<(String, u32)>> {
+        self.require_writer()?;
+        let pending: Vec<(String, u32)> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT account_id, n FROM generation WHERE promoted_at IS NULL
+                 ORDER BY account_id, n",
+            )?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let mut done = Vec::new();
+        for (id, n) in pending {
+            if self.discard_generation(&id, n).is_ok() {
+                done.push((id, n));
+            }
+        }
+        Ok(done)
+    }
+}
+
+/// One row of `generation`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GenerationRow {
+    pub account_id: String,
+    pub n: u32,
+    pub promoted_at: Option<i64>,
+    pub created_at: i64,
+}
+
+impl GenerationRow {
+    fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<GenerationRow> {
+        Ok(GenerationRow {
+            account_id: r.get(0)?,
+            n: r.get(1)?,
+            promoted_at: r.get(2)?,
+            created_at: r.get(3)?,
+        })
+    }
 }
 
 pub(crate) fn suspend_automation(conn: &Connection, now: i64) -> Result<()> {

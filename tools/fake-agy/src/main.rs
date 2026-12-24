@@ -19,6 +19,8 @@
 //!
 //! More keys:
 //! - `email` may be a sequence, advanced by each `login --status` (an identity switch mid-read).
+//! - `<exe>.leak` next to the binary: an e-mail that every isolated store without a login of its
+//!   own reports as signed in (a folder that is not empty before Add, T56 `PROFILE`).
 //! - `latency`: as for `fake-codex`; `latencyOn`: the one command delayed, such as `usage`. `spawnChild`: start a sleeping grandchild.
 //!
 //! Every invocation is logged to `$USERPROFILE/fake-agy.log` with its arguments.
@@ -153,6 +155,17 @@ fn main() {
             if let Some(e) = profile
                 .as_deref()
                 .and_then(|p| std::fs::read_to_string(p.join(LOGIN_FILE)).ok())
+            {
+                println!("Signed in as {} (Google OAuth).", e.trim());
+                return;
+            }
+            // A profile that looks signed in before any login (T56 `PROFILE`): `<exe>.leak`
+            // holds the e-mail every isolated store without a login of its own reports.
+            if isolated.is_some()
+                && dir.is_none()
+                && let Some(e) = std::env::current_exe()
+                    .ok()
+                    .and_then(|e| std::fs::read_to_string(e.with_extension("leak")).ok())
             {
                 println!("Signed in as {} (Google OAuth).", e.trim());
                 return;

@@ -197,6 +197,18 @@ impl Runtime {
         Ok(())
     }
 
+    /// After a re-login promoted `g<n>` (§5.4): the catalog revision changed, so results of reads
+    /// in flight are discarded, and the unit is read again in its new generation.
+    pub fn generation_promoted(&mut self, id: &str, n: u32) -> Result<()> {
+        self.coord.promote_generation(id, n);
+        self.coord
+            .set_revision(self.store.gates()?.catalog_revision);
+        self.reload()?;
+        let reqs = self.coord.request_refresh(&[id], now_epoch());
+        self.start(reqs);
+        Ok(())
+    }
+
     /// Hide or restore (§5.5). A read in flight for a hidden account is discarded on return.
     pub fn set_hidden(&mut self, id: &str, hidden: bool) -> Result<()> {
         self.store.set_hidden(id, hidden, now_epoch())?;

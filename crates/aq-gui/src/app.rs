@@ -70,6 +70,9 @@ pub trait Shell {
 pub struct NoShell;
 impl Shell for NoShell {}
 
+/// Room the tab row needs for Manage, Register existing and Add side by side.
+const ACCOUNT_BUTTONS_WIDTH: f32 = 290.0;
+
 pub struct App {
     pub backend: Box<dyn Backend>,
     shell: Box<dyn Shell>,
@@ -288,6 +291,28 @@ impl App {
         }
     }
 
+    /// What the menu of card `c` may offer.
+    fn allow(&self, c: &Card) -> card::Allow {
+        let writable = self.snap.writable();
+        card::Allow {
+            writable,
+            relogin: writable
+                && self.snap.flow == Flow::Idle
+                && c.kind == aq_core::model::ProfileKind::Managed
+                && (c.provider == Provider::Codex || self.snap.agy_isolated(&self.cfg)),
+        }
+    }
+
+    fn account_label(&self, id: &str) -> Option<String> {
+        self.snap
+            .model
+            .units
+            .iter()
+            .find(|u| u.unit == id)
+            .and_then(|u| u.account.as_ref())
+            .map(|a| a.nickname.clone().unwrap_or_else(|| a.label.clone()))
+    }
+
     fn act(&mut self, ctx: &egui::Context, id: &str, a: Action) {
         match a {
             Action::Select => self.selected = Some(id.to_string()),
@@ -304,6 +329,22 @@ impl App {
                 self.dialog = Dialog::Manage {
                     search: String::new(),
                     hidden_only: false,
+                }
+            }
+            Action::Relogin => {
+                if let Some(label) = self.account_label(id) {
+                    self.dialog = Dialog::Relogin {
+                        id: id.to_string(),
+                        label,
+                    };
+                }
+            }
+            Action::Hide => {
+                if let Some(label) = self.account_label(id) {
+                    self.dialog = Dialog::Hide {
+                        id: id.to_string(),
+                        label,
+                    };
                 }
             }
         }
@@ -594,23 +635,57 @@ impl App {
                 }
                 let isolated = self.snap.agy_isolated(&self.cfg);
                 let free = writable && matches!(self.snap.flow, Flow::Idle);
+                // Right to left: Refresh, then Manage, Register existing and Add (§2 tab row). On
+                // an `agy` that is not isolation-verified only Refresh is offered (A2). When the
+                // row is too narrow for them (650 px with the model-group toggle), the three are
+                // in one menu.
                 if tab == Provider::Codex || isolated {
-                    let r = ui.add_enabled(free, egui::Button::new("Register existing…"));
-                    self.note("tabs", "Register", &r);
-                    if r.clicked() {
-                        self.dialog = Dialog::Register {
-                            provider: tab,
-                            path: String::new(),
-                        };
+                    let mut open = None;
+                    let items = |ui: &mut Ui, out: &mut Vec<(&'static str, egui::Response)>| {
+                        out.push(("Manage", ui.button("Manage…")));
+                        out.push((
+                            "Register",
+                            ui.add_enabled(free, egui::Button::new("Register existing…")),
+                        ));
+                        out.push((
+                            "Add",
+                            ui.add_enabled(free, egui::Button::new("Add…"))
+                                .on_hover_text("Sign in to another account in your browser"),
+                        ));
+                    };
+                    let mut out = Vec::new();
+                    if ui.available_width() >= ACCOUNT_BUTTONS_WIDTH {
+                        items(ui, &mut out);
+                        for (what, r) in &out {
+                            self.note("tabs", what, r);
+                        }
+                    } else {
+                        let r = ui.menu_button("Accounts…", |ui| {
+                            ui.set_min_width(170.0);
+                            items(ui, &mut out);
+                        });
+                        self.note("tabs", "Accounts", &r.response);
                     }
-                }
-                if tab == Provider::Codex {
-                    let r = ui
-                        .add_enabled(free, egui::Button::new("Add…"))
-                        .on_hover_text("Sign in to another account in your browser");
-                    self.note("tabs", "Add", &r);
-                    if r.clicked() {
-                        self.dialog = Dialog::Add { provider: tab };
+                    for (what, r) in out {
+                        if r.clicked() {
+                            open = Some(what);
+                        }
+                    }
+                    match open {
+                        Some("Manage") => {
+                            self.dialog = Dialog::Manage {
+                                search: String::new(),
+                                hidden_only: false,
+                            }
+                        }
+                        Some("Register") => {
+                            self.dialog = Dialog::Register {
+                                provider: tab,
+                                path: String::new(),
+                            }
+                        }
+                        Some("Add") => self.dialog = Dialog::Add { provider: tab },
+                        _ => {}
                     }
                 }
             });
@@ -889,14 +964,8 @@ impl App {
                             let rect = egui::Rect::from_min_size(min, vec2(w, h));
                             self.probe.push(("grid".into(), c.id.clone(), rect));
                             let selected = self.selected.as_deref() == Some(c.id.as_str());
-                            let acts = card::show(
-                                ui,
-                                rect,
-                                c,
-                                selected,
-                                self.snap.writable(),
-                                &mut self.probe,
-                            );
+                            let allow = self.allow(c);
+                            let acts = card::show(ui, rect, c, selected, allow, &mut self.probe);
                             for a in acts {
                                 self.act(&ui.ctx().clone(), &c.id, a);
                             }

@@ -175,6 +175,43 @@ impl Lab {
         home
     }
 
+    /// A managed Antigravity account whose `g1` is signed in as `email` under the isolation
+    /// variable (the fake's login file), bound to that e-mail's key.
+    pub fn managed_agy(&self, store: &Store, id: &str, label: &str, email: &str) -> PathBuf {
+        let home = self
+            .cfg
+            .root
+            .managed_generation_dir("antigravity", id, 1)
+            .unwrap();
+        std::fs::create_dir_all(home.join(".gemini").join("antigravity-cli")).unwrap();
+        std::fs::write(home.join("fake-agy.login"), email).unwrap();
+        store
+            .add_account(
+                &account(
+                    "antigravity",
+                    id,
+                    label,
+                    &agy_key(email),
+                    None,
+                    &[GEMINI, CLAUDE],
+                ),
+                now_epoch(),
+            )
+            .unwrap();
+        home
+    }
+
+    /// The e-mail every isolated `agy` folder without a login of its own reports (`None` = off).
+    pub fn agy_leak(&self, email: Option<&str>) {
+        let f = self.cfg.agy.as_ref().unwrap().with_extension("leak");
+        match email {
+            Some(e) => std::fs::write(f, e).unwrap(),
+            None => {
+                let _ = std::fs::remove_file(f);
+            }
+        }
+    }
+
     /// An external Codex folder outside the data root.
     pub fn codex_folder(&self, name: &str, scenario: &Value) -> PathBuf {
         let home = self.dir.join("ext").join(name);

@@ -61,6 +61,13 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - `aq-capture agy --profile` sets the isolation variable and refuses versions that are not isolation-verified.
   - SPEC questions Q23–Q32 were answered by the Owner as D13–D22 (`docs/review/evidence/M4-owner-decisions.md`). Amendment **A4** carries them; the Owner approved it on 2026-12-23, so SPEC/PLAN 5.5 are authoritative.
 - [ ] **M5 · Accounts** — Codex, plus Antigravity Add/Re-login with the isolation protocol (A2). T56 is part of its exit, and one Owner-run Antigravity Add is recorded.
+  - **Built and tested on fakes (2026-12-24):** T16, T17, T18, T40, T47 and T56 pass in temporary data roots; the default logins are unchanged; `scripts/check.ps1` exits 0. See `docs/review/evidence/M5-accounts-report.md`.
+    - Antigravity Add with the isolation protocol of SPEC §5.3 (`PROFILE`, `MAIN_CHANGED`, duplicate, classified failure reasons, a verification link shown as text and never opened).
+    - Re-login for both providers: `g<N+1>` is recorded unpromoted, promoted in one transaction only on a matching identity, and deleted otherwise.
+    - Hide (with a confirmation) and restore; the full Manage window from the tab row.
+    - Start-up deletion of unpromoted generations. No code path deletes a promoted generation; a test locks the list of folder deletions.
+  - **Open for the exit:** the Owner-run Antigravity Add on the real CLI is prepared, not run (`docs/review/evidence/M5-agy-add-owner-run.md`, `scripts/m5/agy_add_check.py`).
+  - **SPEC questions Q42–Q47** wait for the Owner (decisions continue at D33): an interrupted Add's unrecorded `g1`; the Codex default-login check on Re-login; reuse of failed generation numbers; the browser `agy login` opens by itself; unverified failure phrases; what Manage lists.
 - [ ] **M6a · Shim**
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.

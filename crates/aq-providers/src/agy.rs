@@ -450,3 +450,267 @@ impl AgyReader {
         }
     }
 }
+
+// --- Add and Re-login (SPEC §5.3, §5.4) -------------------------------------------------------
+
+/// Why `agy login` did not leave a login, classified from the CLI's own output (§5.3). The flow
+/// adds `PROFILE`, `MAIN_CHANGED`, no session saved and duplicate itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgyLoginFailure {
+    RateLimit,
+    VerificationRequired,
+    Ineligible,
+    WorkspacePolicy,
+    SetupRequired,
+    ExpiredCode,
+    Denied,
+    /// The local callback or its port.
+    Callback,
+    Timeout,
+    Browser,
+    Network,
+    Storage,
+    CodeExchange,
+    Cancelled,
+    /// The CLI could not be started.
+    Spawn(String),
+    /// None of the above; the exit code, when there is one.
+    Unknown(Option<i32>),
+}
+
+impl AgyLoginFailure {
+    /// A short stable name, for logs and evidence.
+    pub fn name(&self) -> &'static str {
+        match self {
+            AgyLoginFailure::RateLimit => "rate_limit",
+            AgyLoginFailure::VerificationRequired => "verification_required",
+            AgyLoginFailure::Ineligible => "ineligible",
+            AgyLoginFailure::WorkspacePolicy => "workspace_policy",
+            AgyLoginFailure::SetupRequired => "setup_required",
+            AgyLoginFailure::ExpiredCode => "expired_code",
+            AgyLoginFailure::Denied => "denied",
+            AgyLoginFailure::Callback => "callback",
+            AgyLoginFailure::Timeout => "timeout",
+            AgyLoginFailure::Browser => "browser",
+            AgyLoginFailure::Network => "network",
+            AgyLoginFailure::Storage => "storage",
+            AgyLoginFailure::CodeExchange => "code_exchange",
+            AgyLoginFailure::Cancelled => "cancel",
+            AgyLoginFailure::Spawn(_) => "spawn",
+            AgyLoginFailure::Unknown(_) => "unknown",
+        }
+    }
+}
+
+/// Classifies the output of a failed `agy login`. The first matching rule wins, most specific
+/// first. The phrases are not yet checked against real `agy` failures: a phrase no rule knows is
+/// `Unknown`, never another reason.
+pub fn classify_login(output: &str, code: Option<i32>) -> AgyLoginFailure {
+    use AgyLoginFailure as F;
+    let t = output.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+    let rules: [(&[&str], F); 14] = [
+        (&["cancelled", "canceled", "aborted by user"], F::Cancelled),
+        (
+            &[
+                "rate limit",
+                "rate-limit",
+                "ratelimit",
+                "too many requests",
+                "resource_exhausted",
+            ],
+            F::RateLimit,
+        ),
+        (
+            &[
+                "verification required",
+                "verify your account",
+                "verify it's you",
+                "additional verification",
+            ],
+            F::VerificationRequired,
+        ),
+        (
+            &[
+                "not eligible",
+                "ineligible",
+                "not available in your country",
+                "not available in your region",
+            ],
+            F::Ineligible,
+        ),
+        (
+            &[
+                "workspace",
+                "administrator",
+                "admin policy",
+                "organization policy",
+            ],
+            F::WorkspacePolicy,
+        ),
+        (
+            &[
+                "setup required",
+                "complete setup",
+                "finish setting up",
+                "accept the terms",
+                "terms of service",
+            ],
+            F::SetupRequired,
+        ),
+        (&["expired", "invalid_grant"], F::ExpiredCode),
+        (
+            &[
+                "access_denied",
+                "access denied",
+                "was denied",
+                "consent denied",
+            ],
+            F::Denied,
+        ),
+        (
+            &[
+                "callback",
+                "address already in use",
+                "eaddrinuse",
+                "port is in use",
+                "port already in use",
+            ],
+            F::Callback,
+        ),
+        (&["exchange"], F::CodeExchange),
+        (
+            &[
+                "token storage",
+                "keyring",
+                "credential store",
+                "failed to save",
+                "failed to write",
+                "storage",
+            ],
+            F::Storage,
+        ),
+        (&["timed out", "timeout", "deadline exceeded"], F::Timeout),
+        (
+            &[
+                "network",
+                "dns",
+                "no such host",
+                "connection refused",
+                "connection reset",
+                "unreachable",
+                "tls handshake",
+            ],
+            F::Network,
+        ),
+        (
+            &[
+                "could not open browser",
+                "failed to open browser",
+                "unable to open browser",
+                "no browser",
+                "open the browser failed",
+            ],
+            F::Browser,
+        ),
+    ];
+    rules
+        .into_iter()
+        .find(|(words, _)| has(words))
+        .map_or(F::Unknown(code), |(_, f)| f)
+}
+
+/// The first `https://` link in the CLI's output: shown to the user as text, never opened.
+pub fn find_link(text: &str) -> Option<String> {
+    let i = text.find("https://")?;
+    let link: String = text[i..]
+        .chars()
+        .take_while(|c| !c.is_whitespace() && !matches!(c, '"' | '\'' | '<' | '>' | '`'))
+        .collect();
+    let link = link.trim_end_matches(['.', ',', ')', ']', ';', ':']);
+    (link.len() > "https://".len()).then(|| link.to_string())
+}
+
+/// One `login --status` of one kind of run: `Ok(Some(email))` signed in, `Ok(None)` not signed
+/// in, `Err` the CLI could not answer.
+pub async fn login_status(
+    binary: &Path,
+    kind: &AgyRun,
+    job: &Job,
+    timeout: Duration,
+    cancel: &Cancel,
+) -> Result<Option<String>, ReadError> {
+    let work = run(binary, kind, &STATUS_ARGS, job);
+    let (stdout, code) = tokio::select! {
+        r = tokio::time::timeout(timeout, work) => r.unwrap_or(Err(ReadError::Timeout))?,
+        () = cancel.cancelled() => return Err(ReadError::Cancelled),
+    };
+    match parse_login_status(&stdout, code) {
+        Ok(email) => Ok(Some(email)),
+        Err(ReadError::Auth(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The official interactive `agy login`, as a profile run in `dir` (§5.3 step 3): `USERPROFILE` =
+/// `dir` and the isolation variable set. Each line the CLI prints is passed to `on_line` while it
+/// runs (the GUI shows a verification link from it as text). Bounded by `timeout` and `cancel`;
+/// the child runs in `job` and is killed on either.
+pub async fn login(
+    binary: &Path,
+    dir: &Path,
+    job: &Job,
+    timeout: Duration,
+    cancel: &Cancel,
+    on_line: impl Fn(&str) + Send + Sync + 'static,
+) -> Result<(), AgyLoginFailure> {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let mut cmd = AgyRun::Profile {
+        dir: dir.to_path_buf(),
+    }
+    .command(binary, &LOGIN_ARGS);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = job
+        .spawn(&mut cmd)
+        .map_err(|e| AgyLoginFailure::Spawn(e.to_string()))?;
+    let on_line = Arc::new(on_line);
+    let text = Arc::new(std::sync::Mutex::new(String::new()));
+    let mut readers = Vec::new();
+    let out: Box<dyn tokio::io::AsyncRead + Unpin + Send> =
+        Box::new(child.stdout.take().expect("piped stdout"));
+    let err: Box<dyn tokio::io::AsyncRead + Unpin + Send> =
+        Box::new(child.stderr.take().expect("piped stderr"));
+    for stream in [out, err] {
+        let (sink, on_line) = (text.clone(), on_line.clone());
+        readers.push(tokio::spawn(async move {
+            let mut lines = BufReader::new(stream).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                on_line(&line);
+                let mut t = sink.lock().expect("login output");
+                t.push_str(&line);
+                t.push('\n');
+            }
+        }));
+    }
+    let status = tokio::select! {
+        s = child.wait() => s.map_err(|e| AgyLoginFailure::Spawn(e.to_string()))?,
+        () = tokio::time::sleep(timeout) => {
+            let _ = child.kill().await;
+            return Err(AgyLoginFailure::Timeout);
+        }
+        () = cancel.cancelled() => {
+            let _ = child.kill().await;
+            return Err(AgyLoginFailure::Cancelled);
+        }
+    };
+    for r in readers {
+        let _ = tokio::time::timeout(crate::job::DRAIN_GRACE, r).await;
+    }
+    if status.success() {
+        return Ok(());
+    }
+    let t = text.lock().expect("login output").clone();
+    Err(classify_login(&t, status.code()))
+}

@@ -309,7 +309,24 @@ fn t19_menu_cycles_never_act_on_the_previous_card() {
         assert!(Popup::is_any_open(&h.ctx), "round {i}: open");
         match i % 4 {
             0 => {
-                // Straight to another card's menu, and use it.
+                // Straight to another card's menu, and use it. A user cannot click a button the
+                // open menu covers (M5 made the menu taller): they close the menu first.
+                let target = h.get_by_label(&format!("Menu for {two}")).rect().center();
+                let covered = h
+                    .query_by_label("Manage all…")
+                    .map(|n| n.rect())
+                    .into_iter()
+                    .chain(
+                        ["Pin", "Unpin", "Copy email", "Re-login…", "Hide…"]
+                            .iter()
+                            .filter_map(|l| h.query_by_label(l).map(|n| n.rect())),
+                    )
+                    .reduce(|a, b| a.union(b))
+                    .is_some_and(|r| r.expand(12.0).contains(target));
+                if covered {
+                    h.key_press(Key::Escape);
+                    h.run();
+                }
                 h.get_by_label(&format!("Menu for {two}")).click();
                 h.run();
                 if h.query_by_label("Manage all…").is_none() {
@@ -569,7 +586,7 @@ fn v9_search_redraws_on_30_cards() {
 }
 
 /// T54 in the window: on an `agy` version without isolation the tab offers only Refresh and names
-/// the version; on an isolated one Register is there. Add is Codex-only until M5.
+/// the version; on an isolated one Register is there, and from M5 (T56) Add and Manage too.
 #[test]
 fn t54_antigravity_tab_actions_follow_the_version() {
     for (version, register) in [(AGY_SHARED, false), (AGY_ISOLATED, true)] {
@@ -579,7 +596,8 @@ fn t54_antigravity_tab_actions_follow_the_version() {
         });
         h.get_by_label("Refresh");
         assert_eq!(h.query_by_label("Register existing…").is_some(), register);
-        assert!(h.query_by_label("Add…").is_none());
+        assert_eq!(h.query_by_label("Add…").is_some(), register);
+        assert_eq!(h.query_by_label("Manage…").is_some(), register);
         let text = format!("agy {version} keeps one login");
         assert_eq!(h.query_by_label_contains(&text).is_some(), !register);
         shot(&mut h, &format!("antigravity-tab-agy-{version}"));
@@ -596,6 +614,7 @@ fn t54_unknown_agy_version_banner_says_unverified() {
         s.versions.insert(Provider::Antigravity, version.into());
     });
     assert!(h.query_by_label("Register existing…").is_none());
+    assert!(h.query_by_label("Add…").is_none());
     let unverified = format!("agy {version} is not yet verified to keep logins apart");
     assert!(h.query_by_label_contains(&unverified).is_some());
     assert!(

@@ -11,8 +11,10 @@
 //! - [`idle`]: two-read idle confirmation through the adapters (§3.1, §3.2).
 //! - [`sanitize`], [`fixtures`]: V1 fixture sanitization and the fixture → golden mapping.
 //!
-//! M2 is read-only: the Codex client refuses every method outside [`codex::READ_ONLY_METHODS`],
-//! and the `agy` runner only knows `--version`, `usage --json` and `login --status`.
+//! Reads are read-only: the Codex client refuses every method outside
+//! [`codex::READ_ONLY_METHODS`], and an `agy` read only runs `--version`, `usage --json` and
+//! `login --status`. The interactive `login` of each CLI runs only in Add and Re-login (SPEC §5.3,
+//! §5.4), in a new profile folder.
 
 pub mod agy;
 pub mod capabilities;

@@ -8,7 +8,10 @@
 //!   and publishes every attempt (§3.5, §6.2). Used by the GUI and by `aq read --refresh`.
 //! - [`engine`] — the GUI's background thread: start-up modes, commands, snapshots (§6.7).
 //! - [`inventory`] — Register existing profile and Add account (§5.2, §5.3).
+//! - [`accounts`] — Antigravity Add with the isolation protocol, and Re-login with generations
+//!   (§5.3, §5.4, §5.9).
 
+pub mod accounts;
 pub mod board;
 pub mod config;
 pub mod docs;

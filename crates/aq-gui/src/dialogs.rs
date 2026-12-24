@@ -34,6 +34,16 @@ pub enum Dialog {
     Add {
         provider: Provider,
     },
+    /// §5.4.
+    Relogin {
+        id: String,
+        label: String,
+    },
+    /// §5.5: the confirmation says it only hides.
+    Hide {
+        id: String,
+        label: String,
+    },
     Acknowledge {
         id: String,
         label: String,
@@ -52,6 +62,8 @@ enum Then {
     Stay,
     Close,
     Send(Cmd),
+    /// Another dialog replaces this one.
+    Open(Dialog),
 }
 
 fn modal(id: &'static str) -> Modal {
@@ -107,12 +119,15 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             } => manage(app, ui, search, hidden_only),
             Dialog::Register { provider, path } => register(app, ui, *provider, path),
             Dialog::Add { provider } => add(ui, *provider),
+            Dialog::Relogin { id, label } => relogin(ui, id, label),
+            Dialog::Hide { id, label } => hide(ui, id, label),
             Dialog::Acknowledge { id, label } => acknowledge(ui, id, label),
         }
     });
     let outside = r.should_close();
     match r.inner {
         Then::Send(c) => app.backend.send(c),
+        Then::Open(next) => app.dialog = next,
         Then::Close => {}
         Then::Stay if outside => {}
         Then::Stay => app.dialog = d,
@@ -155,16 +170,18 @@ fn rename(ui: &mut Ui, id: &str, label: &str, text: &mut String, first: &mut boo
 fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -> Then {
     title(ui, "Manage accounts");
     ui.horizontal(|ui| {
-        ui.add(
+        let e = ui.add(
             egui::TextEdit::singleline(search)
                 .hint_text("Search")
                 .desired_width(240.0),
         );
+        e.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Search accounts"));
         ui.checkbox(hidden_only, "Hidden only");
     });
     ui.add_space(6.0);
     let needle = search.trim().to_lowercase();
     let mut send = None;
+    let mut open = None;
     let mut seen: Vec<&str> = Vec::new();
     ScrollArea::vertical()
         .max_height(320.0)
@@ -209,15 +226,51 @@ fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -
                             .color(theme::MUTED),
                         );
                     });
-                    if a.hidden {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let writable = app.snap.writable();
+                        if a.hidden {
                             let b = egui::Button::new("Restore");
-                            if ui.add_enabled(app.snap.writable(), b).clicked() {
+                            if ui.add_enabled(writable, b).clicked() {
                                 send = Some(Cmd::SetHidden(u.unit.clone(), false));
                             }
-                        });
-                    }
+                        } else if ui
+                            .add_enabled(writable, egui::Button::new("Hide…"))
+                            .clicked()
+                        {
+                            open = Some(Dialog::Hide {
+                                id: u.unit.clone(),
+                                label: name.clone(),
+                            });
+                        }
+                        if u.kind == ProfileKind::Managed {
+                            let ok = writable
+                                && app.snap.flow == Flow::Idle
+                                && (u.provider == Provider::Codex
+                                    || app.snap.agy_isolated(&app.cfg));
+                            if ui.add_enabled(ok, egui::Button::new("Re-login…")).clicked() {
+                                open = Some(Dialog::Relogin {
+                                    id: u.unit.clone(),
+                                    label: name.clone(),
+                                });
+                            }
+                        }
+                    });
                 });
+                // §5.9: old logins are kept; shown for information only, with no delete action.
+                if let Some(o) = app.snap.old_generations.get(&u.unit)
+                    && o.count > 0
+                {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} older login folder{} kept, {}",
+                            o.count,
+                            if o.count == 1 { "" } else { "s" },
+                            size_text(o.bytes)
+                        ))
+                        .small()
+                        .color(theme::MUTED),
+                    );
+                }
                 ui.separator();
             }
             if seen.is_empty() {
@@ -228,11 +281,63 @@ fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -
     if let Some(c) = send {
         app.backend.send(c);
     }
-    if ui.button("Close").clicked() {
+    if let Some(d) = open {
+        Then::Open(d)
+    } else if ui.button("Close").clicked() {
         Then::Close
     } else {
         Then::Stay
     }
+}
+
+/// `1.2 MB`, `14 KB`, `512 B`.
+fn size_text(bytes: u64) -> String {
+    let b = bytes as f64;
+    if b >= 1024.0 * 1024.0 {
+        format!("{:.1} MB", b / 1024.0 / 1024.0)
+    } else if b >= 1024.0 {
+        format!("{:.0} KB", b / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+fn relogin(ui: &mut Ui, id: &str, label: &str) -> Then {
+    title(ui, &format!("Re-login {label}"));
+    ui.label(
+        "Sign in again to the same account. The new login is kept in a new folder and is used \
+         only if it is the same account. The current login is kept either way.",
+    );
+    ui.add_space(8.0);
+    let mut then = Then::Stay;
+    ui.horizontal(|ui| {
+        if ui.button("Sign in").clicked() {
+            then = Then::Send(Cmd::Relogin(id.to_string()));
+        }
+        if ui.button("Cancel").clicked() {
+            then = Then::Close;
+        }
+    });
+    then
+}
+
+fn hide(ui: &mut Ui, id: &str, label: &str) -> Then {
+    title(ui, &format!("Hide {label}?"));
+    ui.label(
+        "This only hides the card. The login, its folder and its settings are kept, and it is \
+         not used while hidden. Restore it any time in Manage.",
+    );
+    ui.add_space(8.0);
+    let mut then = Then::Stay;
+    ui.horizontal(|ui| {
+        if ui.button("Hide").clicked() {
+            then = Then::Send(Cmd::SetHidden(id.to_string(), true));
+        }
+        if ui.button("Cancel").clicked() {
+            then = Then::Close;
+        }
+    });
+    then
 }
 
 fn register(app: &mut App, ui: &mut Ui, provider: Provider, path: &mut String) -> Then {
@@ -277,11 +382,25 @@ fn register(app: &mut App, ui: &mut Ui, provider: Provider, path: &mut String) -
 }
 
 fn add(ui: &mut Ui, provider: Provider) -> Then {
-    title(ui, &format!("Add a {} account", tab_name(provider)));
-    ui.label(
-        "The official sign-in opens in your browser. The new login is kept in its own folder; the \
-         login you use now does not change.",
+    title(
+        ui,
+        match provider {
+            Provider::Codex => "Add a Codex account",
+            Provider::Antigravity => "Add an Antigravity account",
+        },
     );
+    ui.label(match provider {
+        Provider::Codex => {
+            "The official sign-in opens in your browser. The new login is kept in its own folder; \
+             the login you use now does not change."
+        }
+        Provider::Antigravity => {
+            "The official agy sign-in runs in a new folder of its own. agy may open your \
+             browser by itself, where another Google account can already be signed in: choose \
+             the account to add, or close that tab and open the link shown here in a private \
+             window. Do not switch accounts in the Antigravity app meanwhile."
+        }
+    });
     ui.add_space(8.0);
     let mut then = Then::Stay;
     ui.horizontal(|ui| {
@@ -335,20 +454,47 @@ fn flow(app: &mut App, ctx: &egui::Context) {
                 title(
                     ui,
                     match kind {
-                        FlowKind::Add => "Waiting for the sign-in…",
+                        FlowKind::Add | FlowKind::Relogin => "Waiting for the sign-in…",
                         FlowKind::Register => "Checking the login…",
                     },
                 );
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(match kind {
-                        FlowKind::Add => "Finish signing in in your browser.".to_string(),
+                        FlowKind::Add | FlowKind::Relogin => {
+                            "Finish signing in in your browser.".to_string()
+                        }
                         FlowKind::Register => format!("Reading {} once.", tab_name(*p)),
                     });
                 });
+                // §5.3: a link printed by the CLI is shown as text; AI Quota never opens it.
+                if let Some(link) = &app.snap.flow_link {
+                    ui.add_space(6.0);
+                    ui.label("Open this link in your browser to sign in:");
+                    let mut text = link.as_str();
+                    let e =
+                        ui.add(egui::TextEdit::singleline(&mut text).desired_width(f32::INFINITY));
+                    e.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Sign-in link")
+                    });
+                    if ui.button("Copy link").clicked() {
+                        ui.ctx().copy_text(link.clone());
+                    }
+                }
                 ui.add_space(8.0);
                 if ui.button("Cancel").clicked() {
                     send = Some(Cmd::CancelFlow);
+                }
+            }
+            Flow::Done {
+                kind: FlowKind::Relogin,
+                label,
+            } => {
+                title(ui, "Login renewed");
+                ui.label(format!("{label} now uses its new login."));
+                ui.add_space(8.0);
+                if ui.button("Close").clicked() {
+                    send = Some(Cmd::DismissFlow);
                 }
             }
             Flow::Done { label, .. } => {
@@ -359,8 +505,15 @@ fn flow(app: &mut App, ctx: &egui::Context) {
                     send = Some(Cmd::DismissFlow);
                 }
             }
-            Flow::Failed(_, e) => {
-                title(ui, "Nothing was added");
+            Flow::Failed(kind, e) => {
+                title(
+                    ui,
+                    if *kind == FlowKind::Relogin {
+                        "The login was not renewed"
+                    } else {
+                        "Nothing was added"
+                    },
+                );
                 ui.label(e.text());
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
