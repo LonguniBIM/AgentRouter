@@ -1180,3 +1180,101 @@ fn t57_release_damaged_state_blocks_r7a_then_backup_only() {
     assert_eq!(aq(&lab, &["read"]).json()["recoveryState"], "ok");
     assert_suspended(&root);
 }
+
+// --- Installer (install.cmd in the package) ------------------------------------------------
+
+/// Runs the package's `install.cmd` for `lab`'s data root, with no shortcut and no window.
+fn install_cmd(lab: &Lab, package: &Path) -> Out {
+    let o = Command::new("cmd")
+        .arg("/c")
+        .arg(package.join("install.cmd"))
+        .arg("-DataRoot")
+        .arg(lab.cfg.root.path())
+        .args(["-NoShortcut", "-NoLaunch"])
+        .envs(lab.env())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    Out {
+        code: o.status.code().unwrap(),
+        stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+    }
+}
+
+/// T48 by the installer: `install.cmd` copies the package to `versions\<v>\` and runs the
+/// activation procedure with that copy's `aq.exe`. Running it again changes nothing; with the
+/// shipped window open from `bin\`, the activation asks the window to close and finishes.
+#[test]
+#[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
+fn t48_release_install_cmd_installs_and_runs_again() {
+    let lab = Lab::new();
+    let root = lab.cfg.root.clone();
+    let o = install_cmd(&lab, &release_dir());
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert!(
+        o.stdout.contains("Installed: AI Quota 0.1.0 is active."),
+        "{}",
+        o.stdout
+    );
+    assert_eq!(bin_version(&root).as_deref(), Some(VERSION));
+    assert!(journal(&root).unwrap().is_done());
+    for f in [
+        "aq.exe",
+        "aq-gui.exe",
+        "capability-matrix.json",
+        "SHA256SUMS",
+        "install.cmd",
+    ] {
+        assert!(root.versions_dir().join(VERSION).join(f).is_file(), "{f}");
+    }
+    assert_eq!(aq(&lab, &["read"]).json()["recoveryState"], "ok");
+
+    // Again: harmless.
+    let o = install_cmd(&lab, &release_dir());
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+
+    // Again with the shipped window open from bin\: it is asked to close (quiesce).
+    let mut g = Proc(
+        Command::new(root.bin_dir().join("aq-gui.exe"))
+            .envs(lab.env())
+            .spawn()
+            .unwrap(),
+    );
+    wait_until("the window to take the writer lock", 60, || {
+        WriterLock::try_acquire(&root, 1).is_err()
+    });
+    let o = install_cmd(&lab, &release_dir());
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    wait_until("the window to close", 30, || {
+        matches!(g.0.try_wait(), Ok(Some(_)))
+    });
+    assert!(journal(&root).unwrap().is_done());
+}
+
+/// T25/T48: a package whose files do not match SHA256SUMS is refused before anything is copied.
+#[test]
+#[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
+fn t48_release_install_cmd_refuses_a_damaged_package() {
+    let lab = Lab::new();
+    let pkg = lab.dir.join("package");
+    std::fs::create_dir_all(&pkg).unwrap();
+    for e in std::fs::read_dir(release_dir()).unwrap() {
+        let p = e.unwrap().path();
+        std::fs::copy(&p, pkg.join(p.file_name().unwrap())).unwrap();
+    }
+    let gui = pkg.join("aq-gui.exe");
+    let mut bytes = std::fs::read(&gui).unwrap();
+    let n = bytes.len() / 2;
+    bytes[n] ^= 0xff;
+    std::fs::write(&gui, bytes).unwrap();
+    let o = install_cmd(&lab, &pkg);
+    assert_eq!(o.code, 2, "{} {}", o.stdout, o.stderr);
+    assert!(
+        o.stdout.contains("aq-gui.exe does not match SHA256SUMS"),
+        "{}",
+        o.stdout
+    );
+    assert!(!lab.cfg.root.versions_dir().exists());
+    assert!(journal(&lab.cfg.root).is_none());
+}

@@ -125,6 +125,10 @@ pub fn activate(root: &DataRoot, req: &Request<'_>, env: &Env<'_>) -> Result<Out
             j
         }
         _ => {
+            // A clean data root (§5.1) gets its empty database first. Otherwise the journal
+            // published below would itself count as earlier use, and step 3 would read the
+            // missing `state.db` as lost state (M8 finding: a first install never finished).
+            clean_install(root, req)?;
             // Step 1: publish. Exit 8 with nothing written if the lock is not obtained.
             let j = Journal::new_activation(req.owner, req.from, req.to);
             j.publish(root, env.publication_wait)?;
@@ -133,6 +137,24 @@ pub fn activate(root: &DataRoot, req: &Request<'_>, env: &Env<'_>) -> Result<Out
         }
     };
     run(root, alock, None, journal, req, env)
+}
+
+/// Creates the empty database of a clean data root (§5.1) as the writer. A window that holds the
+/// writer lock creates it itself, so a busy lock leaves it to the window.
+fn clean_install(root: &DataRoot, req: &Request<'_>) -> Result<()> {
+    if root.state_db().exists() || root.shows_earlier_use() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(root.path())?;
+    let writer = match WriterLock::try_acquire(root, req.owner) {
+        Ok(w) => w,
+        Err(Error::WriterBusy) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    match Store::open_writer(root, &writer, crate::BUILD_SCHEMA, req.now)? {
+        OpenOutcome::Opened(_) => Ok(()),
+        other => Err(Error::Journal(format!("clean install: {other:?}"))),
+    }
 }
 
 /// Why `build` would open `state.db` read-only (§6.7 schema policy), if it would. A database

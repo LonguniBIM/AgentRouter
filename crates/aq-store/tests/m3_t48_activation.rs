@@ -460,6 +460,26 @@ fn t48_cross_major_rollback_opens_read_only() {
     }
 }
 
+/// M8 finding: the first activation on a clean data root (no `state.db`, no earlier use)
+/// finishes. Before the fix its own journal counted as earlier use and step 3 asked for recovery.
+#[test]
+fn t48_first_activation_on_a_clean_root_finishes() {
+    let r = root();
+    std::fs::create_dir_all(r.root.versions_dir().join("0.1.0")).unwrap();
+    let h = FailAt::none();
+    let out = e2e::activate(&r.root, &req("0.1.0"), &fast(&Ignore, &h)).unwrap();
+    assert_eq!(out, Outcome::Done);
+    assert!(r.root.state_db().exists());
+    assert!(Journal::read(&r.root).unwrap().unwrap().is_done());
+    // A data root that shows earlier use but has no database still asks for recovery.
+    let r = root();
+    std::fs::create_dir_all(r.root.versions_dir().join("0.1.0")).unwrap();
+    std::fs::create_dir_all(r.root.backups_dir()).unwrap();
+    let e = e2e::activate(&r.root, &req("0.1.0"), &fast(&Ignore, &h));
+    assert!(!matches!(e, Ok(Outcome::Done)), "{e:?}");
+    assert!(!r.root.state_db().exists());
+}
+
 /// D25: a build that would open the state read-only (a later writer minor, another major)
 /// refuses `activate` before step 1: exit 7, no journal, nothing changed.
 #[test]

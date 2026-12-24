@@ -1,5 +1,6 @@
 # Release package (PLAN 5.5 §7, M8): builds aq.exe and aq-gui.exe in the release profile and
-# assembles dist\ai-quota-<version>\ with the capability matrix, the release notes and SHA256SUMS,
+# assembles dist\ai-quota-<version>\ with the capability matrix, the release notes, the installer
+# (install.cmd, install.ps1), VERSION and SHA256SUMS,
 # plus a zip of that folder. Publishes nothing, tags nothing.
 #
 # The build uses its own target folder (target\package), so a running window from target\ does
@@ -45,6 +46,9 @@ Copy-Item (Join-Path $target 'release\aq.exe') $out
 Copy-Item (Join-Path $target 'release\aq-gui.exe') $out
 Copy-Item (Join-Path $repo 'crates\aq-providers\data\capability-matrix.json') $out
 Copy-Item (Join-Path $repo 'docs\release\RELEASE-NOTES-0.1.md') (Join-Path $out 'RELEASE-NOTES.md')
+Copy-Item (Join-Path $repo 'scripts\install\install.ps1') $out
+Copy-Item (Join-Path $repo 'scripts\install\install.cmd') $out
+Set-Content -Path (Join-Path $out 'VERSION') -Value $version -Encoding ascii -NoNewline
 
 $sums = Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
