@@ -61,7 +61,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - The attempt statuses `isolation_unverified` and `identity_changed` are in a new golden file. The existing golden files are unchanged.
   - `aq-capture agy --profile` sets the isolation variable and refuses versions that are not isolation-verified.
   - SPEC questions Q23–Q32 were answered by the Owner as D13–D22 (`docs/review/evidence/M4-owner-decisions.md`). Amendment **A4** carries them; the Owner approved it on 2026-12-23, so SPEC/PLAN 5.5 are authoritative.
-- [ ] **M5 · Accounts** — Codex, plus Antigravity Add/Re-login with the isolation protocol (A2). T56 is part of its exit, and one Owner-run Antigravity Add is recorded.
+- [x] **M5 · Accounts** — Codex, plus Antigravity Add/Re-login with the isolation protocol (A2). T56 is part of its exit, and one Owner-run Antigravity Add is recorded.
   - **Built and tested on fakes (2026-12-24):** T16, T17, T18, T40, T47 and T56 pass in temporary data roots; the default logins are unchanged; `scripts/check.ps1` exits 0. See `docs/review/evidence/M5-accounts-report.md`.
     - Antigravity Add with the isolation protocol of SPEC §5.3 (`PROFILE`, `MAIN_CHANGED`, duplicate, classified failure reasons, a verification link shown as text and never opened).
     - Re-login for both providers: `g<N+1>` is recorded unpromoted, promoted in one transaction only on a matching identity, and deleted otherwise.
@@ -70,7 +70,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - Start-up deletion of folders left by an interrupted Add (D33).
   - **Owner-run Antigravity Add on the real CLI (2026-12-24): PASS** on `agy` 1.6.4 (`docs/review/evidence/M5-agy-add-owner-run.md`). The new login is in `g1` only, the default login is unchanged, both model groups were read, and `profiles\` is user-only. `agy login` opened the browser by itself (D36).
   - SPEC questions Q42–Q47 were answered by the Owner as **D33–D38** (`docs/review/evidence/M5-owner-decisions.md`), all as proposed. Amendment **A6** carries them into SPEC/PLAN 5.7 (`docs/review/AMD-20261224-16-A6-M5-Decisions.md`); the Owner **approved it on 2026-12-24** (`docs/review/AMD-20261224-16-A6-Approval.md`), so SPEC/PLAN 5.7 are authoritative.
-  - **Exit criteria met.** M5 is ticked when its branch is merged.
+  - **Done (2026-12-24).** Exit criteria met; PR #5 merged as `f78e765`.
 - [ ] **M6a · Shim**
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.
