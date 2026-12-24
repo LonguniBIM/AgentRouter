@@ -1,10 +1,11 @@
-# AI Quota 5.5 — Progress
+# AI Quota 5.6 — Progress
 
-This file tracks progress against the approved **PLAN 5.5** (`docs/review/PLAN-AI-Quota-5.5-candidate.md`, SHA-256 `1CD676EA…38FE`) and **SPEC 5.5** (`C50B0BCF…627E`). Approved amendments, all on 2026-12-23:
+This file tracks progress against the approved **PLAN 5.6** (`docs/review/PLAN-AI-Quota-5.6-candidate.md`, SHA-256 `B34DABAE…632C`) and **SPEC 5.6** (`3C15BED8…0803`). Approved amendments, A1–A4 on 2026-12-23 and A5 on 2026-12-24:
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
 - A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
 - A4, decisions D13–D22 from M4: `docs/review/AMD-20261223-14-A4-Approval.md`.
+- A5, decisions D23–D32 from M8: `docs/review/AMD-20261224-15-A5-Approval.md`.
 
 PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
@@ -64,7 +65,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
-  - **v0.1 (2026-12-24): not ticked.**
+  - **v0.1 (2026-12-24): exit criteria met** (V9 by D30, design by A5). Release waits for the merge of PR #3; no tag yet.
     - Passing on the final release package:
       - T15 (D23), T23–T25, T48, T51 and T53 (end to end, with real process kills) and T57;
       - V2;
@@ -77,12 +78,12 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - D23: user-only ACL on `profiles\`;
     - D25: a read-only build refuses `activate` with exit 7;
     - D26: an immutable reader during recovery.
-  - Open before the v0.1 release:
+  - Closed before the v0.1 release:
     1. ~~V9 is not reliably met on the final build~~ **Closed by D30.** Before the long run it passed 1 of 4 runs; the build without D23/D25/D26 passed 3 of 3.
        - An A/B run on an idle machine shows committed memory rising about 2 MiB per 30 cycles in both builds, with occasional steps of 2–3 MiB in the final build.
        - The changed code does not run in a refresh cycle.
        - A 120-cycle run on `7F75FEBB` (2026-12-24) shows the rise levelling off at about 58 MiB from cycle 90 (0 KiB per cycle over cycles 91–120): heap warm-up, not a leak. Cycles 5–30 spread 3.64% in that run (PASS), so the final build now has 2 of 5 runs passing. The Owner accepted V9 on that run as **D30** (`V9-result-M8.md`, `M8-owner-decisions.md`).
-    2. Amendment A5, which carries D23, D25 and D26 into the SPEC, needs the Owner's approval. It should also carry Q40 (a folder is registered for one card only) and Q41 (Register moves a card whose folder now holds another login), which are in code since 2026-12-24 (`docs/review/evidence/M8-release-report.md`).
+    2. ~~Amendment A5 needs the Owner's approval~~ **Approved on 2026-12-24** (`docs/review/AMD-20261224-15-A5-Approval.md`). It carries D23, D25 and D26 into SPEC/PLAN 5.6, and Q40/Q41 as D31 (one folder per card) and D32 (Register moves a card whose folder now holds another login).
 
 
 **Gate V10** (Antigravity login isolation) is Owner-run, per new `agy` version, with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`. `agy` 1.6.3 is PASS (`docs/review/evidence/V10-result.md`), and so is 1.6.4 (`docs/review/evidence/V10-result-agy-1.6.4.md`); `agy` 1.6.2 is not tested. After `agy` updates itself, profiles stay unread until V10 passes on the new version.

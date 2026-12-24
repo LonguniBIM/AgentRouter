@@ -4,7 +4,7 @@
 
 **Result.** On the final package, every M8 exit test passes, along with V2, V8 (as accepted by D1), `scripts/check.ps1`, `cargo audit`, `cargo deny` and the PLAN §7.4 read-only check against the real CLIs. The Owner answered Q33–Q39 as D23–D29 ([M8-owner-decisions.md](M8-owner-decisions.md)), and D23, D25 and D26 are implemented with tests.
 
-The v0.1 part of M8 is **not** ticked. V9 was the first reason and is closed by D30; A5 remains:
+The v0.1 part of M8 was not ticked, for two reasons. Both are closed: V9 by D30, and A5 by its approval on 2026-12-24 ([AMD-20261224-15-A5-Approval.md](../AMD-20261224-15-A5-Approval.md)), with Q40/Q41 as D31/D32:
 - **V9 is not reliably met on the final build.** It passed 1 of 4 runs; the build without D23/D25/D26 passed 3 of 3.
   - In an A/B run on an idle machine (A, B, B, A), both builds show committed memory rising by about 2 MiB over 26 cycles. Three of the B runs added a step of 2–3 MiB and crossed the 5% limit.
   - The code that differs does not run while the window is the writer, so the cause is not known.

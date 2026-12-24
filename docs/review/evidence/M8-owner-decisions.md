@@ -16,6 +16,8 @@ SPEC 5.5 and PLAN 5.5 were not edited, and their hashes are unchanged. D25 and D
 | **D28** | Q38: scope of "end to end on the release build" | Accepted as run:<br>• activation and recovery in a release-built test driver, with real process kills;<br>• resume, quiesce, second initiator and gates in the shipped `aq.exe` and `aq-gui.exe`;<br>• three tamper cases in-process. | Tested |
 | **D29** | Q39: license policy | The `deny.toml` allow list is accepted: MIT, Apache-2.0, Zlib, Unlicense, 0BSD, BSD-2/3-Clause, ISC, BSL-1.0, Unicode-3.0, MPL-2.0, OFL-1.1, Ubuntu-font-1.0. A new license needs the Owner's approval. **Not decided:** which license, if any, the workspace itself carries. That is a legal choice left to the Owner, and it does not block v0.1. | `deny.toml`; `cargo deny check` ok |
 | **D30** | V9 on the final build (2026-12-24) | V9 is accepted on the 120-cycle run of build `7F75FEBB`. Committed memory levels off at about 58 MiB from cycle 90 (0 KiB per cycle over cycles 91–120), so the rise is heap warm-up, not a leak. That run passed cycles 5–30 (3.64%) and every other V9 criterion. The earlier failing runs are kept as recorded. V9's definition and limits are not changed. | Accepted; `V9-result-M8.md` |
+| **D31** | Q40: one folder, one card | Register refuses a folder already registered for a card, before any read. Approved with A5 (SPEC 5.6 §5.2). | In code; T44 tests |
+| **D32** | Q41: moving a card | Register moves a card whose old folder no longer holds its login; the card keeps its id, name and opt-ins. Approved with A5 (SPEC 5.6 §5.2). | In code; T44 tests |
 
 ## How D26 differs from the report's proposal
 
