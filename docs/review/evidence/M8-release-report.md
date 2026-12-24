@@ -4,11 +4,11 @@
 
 **Result.** On the final package, every M8 exit test passes, along with V2, V8 (as accepted by D1), `scripts/check.ps1`, `cargo audit`, `cargo deny` and the PLAN §7.4 read-only check against the real CLIs. The Owner answered Q33–Q39 as D23–D29 ([M8-owner-decisions.md](M8-owner-decisions.md)), and D23, D25 and D26 are implemented with tests.
 
-The v0.1 part of M8 is **not** ticked, for two reasons:
+The v0.1 part of M8 is **not** ticked. V9 was the first reason and is closed by D30; A5 remains:
 - **V9 is not reliably met on the final build.** It passed 1 of 4 runs; the build without D23/D25/D26 passed 3 of 3.
   - In an A/B run on an idle machine (A, B, B, A), both builds show committed memory rising by about 2 MiB over 26 cycles. Three of the B runs added a step of 2–3 MiB and crossed the 5% limit.
   - The code that differs does not run while the window is the writer, so the cause is not known.
-  - Next step: a 120-cycle run to see whether the rise levels off. See `V9-result-M8.md`.
+  - A 120-cycle run on `7F75FEBB` (2026-12-24) shows the rise levels off: committed memory stops at about 58 MiB from cycle 90. Its cycles 5–30 passed (3.64%). The Owner accepted V9 on that run (D30). See `V9-result-M8.md`.
 - **Amendment A5 is not approved yet.** It carries D23, D25 and D26 into the SPEC text.
 
 ## How the tests run

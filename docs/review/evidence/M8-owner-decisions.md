@@ -15,6 +15,7 @@ SPEC 5.5 and PLAN 5.5 were not edited, and their hashes are unchanged. D25 and D
 | **D27** | Q37: log content | Keep one `read.failed` row per failed attempt, with the error kind only. Every row has a correlation id and a stage. | In code; T25 tests |
 | **D28** | Q38: scope of "end to end on the release build" | Accepted as run:<br>• activation and recovery in a release-built test driver, with real process kills;<br>• resume, quiesce, second initiator and gates in the shipped `aq.exe` and `aq-gui.exe`;<br>• three tamper cases in-process. | Tested |
 | **D29** | Q39: license policy | The `deny.toml` allow list is accepted: MIT, Apache-2.0, Zlib, Unlicense, 0BSD, BSD-2/3-Clause, ISC, BSL-1.0, Unicode-3.0, MPL-2.0, OFL-1.1, Ubuntu-font-1.0. A new license needs the Owner's approval. **Not decided:** which license, if any, the workspace itself carries. That is a legal choice left to the Owner, and it does not block v0.1. | `deny.toml`; `cargo deny check` ok |
+| **D30** | V9 on the final build (2026-12-24) | V9 is accepted on the 120-cycle run of build `7F75FEBB`. Committed memory levels off at about 58 MiB from cycle 90 (0 KiB per cycle over cycles 91–120), so the rise is heap warm-up, not a leak. That run passed cycles 5–30 (3.64%) and every other V9 criterion. The earlier failing runs are kept as recorded. V9's definition and limits are not changed. | Accepted; `V9-result-M8.md` |
 
 ## How D26 differs from the report's proposal
 

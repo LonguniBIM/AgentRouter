@@ -78,10 +78,10 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - D25: a read-only build refuses `activate` with exit 7;
     - D26: an immutable reader during recovery.
   - Open before the v0.1 release:
-    1. **V9 is not reliably met on the final build**, 1 of 4 runs; the build without D23/D25/D26 passed 3 of 3.
+    1. ~~V9 is not reliably met on the final build~~ **Closed by D30.** Before the long run it passed 1 of 4 runs; the build without D23/D25/D26 passed 3 of 3.
        - An A/B run on an idle machine shows committed memory rising about 2 MiB per 30 cycles in both builds, with occasional steps of 2–3 MiB in the final build.
        - The changed code does not run in a refresh cycle.
-       - Next step: a 120-cycle run (`V9-result-M8.md`).
+       - A 120-cycle run on `7F75FEBB` (2026-12-24) shows the rise levelling off at about 58 MiB from cycle 90 (0 KiB per cycle over cycles 91–120): heap warm-up, not a leak. Cycles 5–30 spread 3.64% in that run (PASS), so the final build now has 2 of 5 runs passing. The Owner accepted V9 on that run as **D30** (`V9-result-M8.md`, `M8-owner-decisions.md`).
     2. Amendment A5, which carries D23, D25 and D26 into the SPEC, needs the Owner's approval. It should also carry Q40 (a folder is registered for one card only) and Q41 (Register moves a card whose folder now holds another login), which are in code since 2026-12-24 (`docs/review/evidence/M8-release-report.md`).
 
 

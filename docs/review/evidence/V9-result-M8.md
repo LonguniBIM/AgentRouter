@@ -1,4 +1,28 @@
-# V9 · Performance on the v0.1 release build (2026-12-24): PASS on build 8E5463EE, FAIL on the final build
+# V9 · Performance on the v0.1 release build (2026-12-24): accepted by the Owner on the 120-cycle run (D30)
+
+> **120-cycle run on build `7F75FEBB` (2026-12-24, commit `780ba63`): committed memory levels off.**
+> `AQ_V9_CYCLES=120`, `AQ_GUI_EXE=dist\ai-quota-0.1.0\aq-gui.exe` (SHA-256 `7f75febb…41d3`), same lab and command as below. Run time: 7159 s. Log: `target\m8\v9-120.log` (not committed).
+>
+> | Cycles | Committed memory, min–max | Spread | Trend (least squares) |
+> |---|---|---|---|
+> | 5–30 | 54.9–56.9 MiB | 3.64% | +76 KiB per cycle |
+> | 31–60 | 56.6–57.6 MiB | 1.77% | +23 KiB per cycle |
+> | 61–90 | 56.8–58.5 MiB | 2.99% | +22 KiB per cycle |
+> | 91–120 | 57.9–58.4 MiB | 0.86% | 0 KiB per cycle |
+>
+> - Every other criterion passed in all 120 cycles:
+>   - first unit, worst 2.23 s (limit 4.3 s);
+>   - Codex makespan, worst 10.78 s (limit 15.2 s);
+>   - Antigravity makespan, worst 19.80 s (limit 20.8 s);
+>   - every cycle applied 22 units, with 0 failed;
+>   - GDI + USER handles vary by 2 (limit 4);
+>   - 0 live children after any cycle;
+>   - published state on screen after launch in 111–123 ms.
+> - Measured over cycles 5–30, as V9 defines it, this run passes (3.64%). Any 26 consecutive cycles in the run spread by at most 4.01%.
+> - The test itself reported FAIL, because with `AQ_V9_CYCLES=120` it measures the spread over cycles 5–120: 6.62% (54.9 → 58.5 MiB).
+> - **Reading.** The rise slows and then stops. Committed memory peaks at 58.5 MiB at cycle 90 and stays between 57.9 and 58.5 MiB to cycle 120. That is the shape of the heap growing to a steady size, not of a leak, which would keep its slope. The B-build failures came from the same warm-up rise, sometimes with an extra step of 2–3 MiB, landing inside cycles 5–30.
+> - **Status.** On the final build, V9 over cycles 5–30 has now passed 2 of 5 runs. **The Owner accepted V9 on this run (D30, 2026-12-24).** V9's definition and limits are not changed.
+
 
 > **Superseded on the final build: FAIL, 2 of 2 runs (2026-12-24, after D23, D25 and D26).**
 > The PASS below was measured on `aq-gui.exe` `8E5463EE…A18C`. The code then changed for D23 (profile ACLs), D25 (activate pre-check) and D26 (immutable reader during recovery). None of these runs in a refresh cycle. On the final `aq-gui.exe` `6AB252CE…027F`, `v9_thirty_cycles` was run twice and **failed both times**:
