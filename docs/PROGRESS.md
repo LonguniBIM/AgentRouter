@@ -82,7 +82,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
        - An A/B run on an idle machine shows committed memory rising about 2 MiB per 30 cycles in both builds, with occasional steps of 2–3 MiB in the final build.
        - The changed code does not run in a refresh cycle.
        - Next step: a 120-cycle run (`V9-result-M8.md`).
-    2. Amendment A5, which carries D23, D25 and D26 into the SPEC, needs the Owner's approval.
+    2. Amendment A5, which carries D23, D25 and D26 into the SPEC, needs the Owner's approval. It should also carry Q40 (a folder is registered for one card only) and Q41 (Register moves a card whose folder now holds another login), which are in code since 2026-12-24 (`docs/review/evidence/M8-release-report.md`).
 
 
 **Gate V10** (Antigravity login isolation) is Owner-run, per new `agy` version, with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`. `agy` 1.6.3 is PASS (`docs/review/evidence/V10-result.md`), and so is 1.6.4 (`docs/review/evidence/V10-result-agy-1.6.4.md`); `agy` 1.6.2 is not tested. After `agy` updates itself, profiles stay unread until V10 passes on the new version.

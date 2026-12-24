@@ -359,6 +359,32 @@ impl Store {
         Ok(())
     }
 
+    /// Point a registered (external) account at another folder: Register of a login whose
+    /// card's folder no longer holds it (Q41). The identity is unchanged. Structural, like a
+    /// re-login: `catalog.revision` is incremented, so every published unit goes stale and reads
+    /// in flight are discarded. A managed account or an unknown id changes nothing.
+    pub fn set_external_path(&self, id: &str, path: &str, now: i64) -> Result<()> {
+        self.require_writer()?;
+        crate::paths::validate_id(id)?;
+        self.root
+            .validate_external_dir(std::path::Path::new(path))?;
+        let tx = self.conn.unchecked_transaction()?;
+        let n = tx.execute(
+            "UPDATE account SET external_path = ?2, updated_at = ?3
+             WHERE id = ?1 AND kind = 'external'",
+            params![id, path, now],
+        )?;
+        if n != 1 {
+            return Err(Error::UnknownId(id.to_string()));
+        }
+        tx.execute(
+            "UPDATE catalog SET revision = revision + 1 WHERE id = 1",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn account(&self, id: &str) -> Result<AccountRow> {
         crate::paths::validate_id(id)?;
         self.conn

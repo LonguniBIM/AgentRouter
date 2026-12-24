@@ -161,6 +161,14 @@ The questions are kept as asked. The Owner's answers are in [M8-owner-decisions.
   - *In-process.* Three tamper cases stay in-process (listed above).
   - *Question.* Is this accepted as the M8 end-to-end run?
 - **Q39 · License policy.** Approve the `deny.toml` allow list, and decide whether the workspace gets a license, since the repository is public.
+- **Q40 · One folder, one card** (found in use on 2026-12-24).
+  - *Problem.* Register checked only the identity, so a folder could be registered for two cards. In use, a folder was registered, signed in again to another account, and registered again. Both cards then pointed at one folder, and the first showed `identity_changed`.
+  - *Implemented.* Register refuses a folder that is already registered for another card ("This folder is already registered as Ext N."), before any read. Paths compare without case and without a trailing separator.
+- **Q41 · Moving a card to the folder that now holds its login.**
+  - *Problem.* After Q40's situation, the first card's login was still in another folder, but Register reported "Already registered as Ext N". v0.1 had no way to point the card there.
+  - *Implemented.* When Register finds a registered card with the same identity in another folder, it reads that old folder once more. If the old folder has no login, or another account's, the card is moved: its path changes, it keeps its id, name, opt-ins and wake gates, and `catalog.revision` is incremented as for a re-login. Any other outcome (the same account, a failed read) leaves the card in place and reports the duplicate.
+  - *Tests.* `t44_register_moves_a_card_whose_folder_changed_login`; `t44_register_existing_profiles` now expects `FolderInUse`.
+  - *Asked.* Carry Q40 and Q41 into the SPEC with amendment A5 (SPEC §5.2 Register).
 
 ## Files changed
 

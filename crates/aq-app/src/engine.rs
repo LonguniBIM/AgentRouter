@@ -241,7 +241,8 @@ enum Next {
 }
 
 enum FlowMsg {
-    Register(PathBuf, Result<Verified, FlowError>),
+    /// The folder, and its verified login with the card it moves, if any (Q41).
+    Register(PathBuf, Result<(Verified, Option<String>), FlowError>),
     Add(Pending, Result<Verified, FlowError>),
 }
 
@@ -578,7 +579,9 @@ impl Worker {
                     let (kind, r) = match m {
                         FlowMsg::Register(dir, v) => (
                             FlowKind::Register,
-                            v.and_then(|v| inventory::register(&rt.store, &v, &dir, now)),
+                            v.and_then(|(v, moved)| {
+                                inventory::register(&rt.store, &v, &dir, now, moved.as_deref())
+                            }),
                         ),
                         FlowMsg::Add(p, v) => (FlowKind::Add, match v {
                             Ok(v) => p.commit(&rt.store, &v, now).map(|()| (p.id, p.label)),
@@ -676,11 +679,20 @@ impl Worker {
         tx: mpsc::UnboundedSender<FlowMsg>,
     ) {
         let (cfg, codex, agy) = (self.cfg.clone(), rt.codex.clone(), rt.agy.clone());
+        let accounts = rt.store.accounts().unwrap_or_default();
         tokio::spawn(async move {
-            let r = match inventory::check_folder(&cfg.root, provider, &dir) {
-                Ok(d) => inventory::verify(&cfg, &codex, &agy, provider, &d, &cancel)
-                    .await
-                    .map(|v| (d, v)),
+            let r = match inventory::check_folder(&cfg.root, provider, &dir)
+                .and_then(|d| inventory::folder_in_use(&accounts, &d).map(|()| d))
+            {
+                Ok(d) => match inventory::verify(&cfg, &codex, &agy, provider, &d, &cancel).await {
+                    Ok(v) => {
+                        let moved =
+                            inventory::moved_card(&cfg, &codex, &agy, &accounts, &v, &d, &cancel)
+                                .await;
+                        Ok((d, (v, moved)))
+                    }
+                    Err(e) => Err(e),
+                },
                 Err(e) => Err(e),
             };
             let (dir, r) = match r {
