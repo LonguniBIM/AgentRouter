@@ -15,12 +15,15 @@
 //!   `{ms, exit, stderr, scenario}`; `scenario` becomes this `CODEX_HOME`'s `fake-codex.json`, and
 //!   an empty `auth.json` is created.
 //!
+//! - `FAKE_CODEX_ECHO` (environment): the shim-forwarding echo mode of `echo.rs` (V6b).
+//!
 //! Every start and call is logged to `$CODEX_HOME/fake-codex.log`; the invocation counter lives in
 //! `$CODEX_HOME/fake-codex.count`. Unscripted methods (including
 //! `account/rateLimitResetCredit/consume`) are logged and answered with an error.
 
 #[path = "common.rs"]
 mod common;
+mod echo;
 
 use common::*;
 use serde_json::{Value, json};
@@ -51,6 +54,10 @@ fn default_responses() -> Value {
 }
 
 fn main() {
+    // V6b: `FAKE_CODEX_ECHO` (see `echo.rs`) takes over before anything else.
+    if let Some(mode) = std::env::var_os("FAKE_CODEX_ECHO").filter(|v| !v.is_empty()) {
+        echo::run(&mode.to_string_lossy());
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let home = std::env::var_os("CODEX_HOME").map(PathBuf::from);
     let scenario = load_scenario("FAKE_CODEX_SCENARIO", home.as_deref(), "fake-codex.json");

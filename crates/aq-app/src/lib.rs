@@ -10,6 +10,7 @@
 //! - [`inventory`] — Register existing profile and Add account (§5.2, §5.3).
 //! - [`accounts`] — Antigravity Add with the isolation protocol, and Re-login with generations
 //!   (§5.3, §5.4, §5.9).
+//! - [`routing`] — the routing writer: the `shim_target` row the shim reads (§4.3).
 
 pub mod accounts;
 pub mod board;
@@ -18,6 +19,7 @@ pub mod docs;
 pub mod engine;
 pub mod inventory;
 pub mod model;
+pub mod routing;
 pub mod runtime;
 #[cfg(feature = "testkit")]
 pub mod testkit;

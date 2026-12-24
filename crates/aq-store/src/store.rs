@@ -203,6 +203,19 @@ impl Store {
 
     /// Open read-only, as the CLI and the shim do. Never creates anything.
     pub fn open_reader(root: &DataRoot, build: SchemaVersion) -> Result<Store> {
+        Self::open_reader_within(root, build, Duration::from_secs(2))
+    }
+
+    /// As [`Store::open_reader`], waiting at most `busy` for a locked database (the shim uses
+    /// 200 ms, §5.7). A missing `state.db` is an error: nothing is ever created.
+    pub fn open_reader_within(
+        root: &DataRoot,
+        build: SchemaVersion,
+        busy: Duration,
+    ) -> Result<Store> {
+        if !root.state_db().is_file() {
+            return Err(Error::Invalid("state.db is missing".into()));
+        }
         // D26: while a recovery journal is not done, the live files belong to the recovery,
         // whose R2 manifest records them. A reader then opens `state.db` immutable: SQLite reads
         // the main file only and never creates or changes `-wal` or `-shm` (R4 would block on
@@ -224,7 +237,7 @@ impl Store {
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
             )?
         };
-        conn.busy_timeout(Duration::from_secs(2))?;
+        conn.busy_timeout(busy)?;
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         let found = SchemaVersion::from_user_version(v);
         let reason = if found.major != build.major {
@@ -457,6 +470,34 @@ impl Store {
              ON CONFLICT (unit, grp, kind) DO UPDATE SET enabled = ?4, updated_at = ?5",
             params![unit, grp, kind, enabled as i64, now],
         )?;
+        Ok(())
+    }
+
+    /// The auto-switch opt-in of a Codex account (§4.1). Turning it on also ends the automation
+    /// suspension an activation or recovery left (§6.7 step 8: "Automation stays suspended until
+    /// the user turns an opt-in back on"), in the same transaction.
+    pub fn set_auto_switch(&self, id: &str, on: bool, now: i64) -> Result<()> {
+        self.require_writer()?;
+        let a = self.account(id)?;
+        if a.provider != "codex" || a.kind != "managed" {
+            return Err(Error::Invalid(format!(
+                "{id}: auto-switch needs a managed Codex account"
+            )));
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO optin (unit, grp, kind, enabled, updated_at)
+             VALUES (?1, '', 'auto_switch', ?2, ?3)
+             ON CONFLICT (unit, grp, kind) DO UPDATE SET enabled = ?2, updated_at = ?3",
+            params![id, on as i64, now],
+        )?;
+        if on {
+            tx.execute(
+                "UPDATE catalog SET automation_suspended = 0 WHERE id = 1",
+                [],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

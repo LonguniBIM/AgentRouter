@@ -4,6 +4,7 @@
 //! - [`paths`] — the data root layout, id and path validation (§6.4)
 //! - [`lock`] — `state.lock` (writer), `activation.lock` and `admission.lock` (§6.2)
 //! - [`settings`] — `settings.json`
+//! - [`shim`] — the `shim_target` row and the shim's one-transaction read snapshot (§4.3)
 //! - [`schema`] — `state.db` schema 1.0 with every constraint, trigger and index (§6.6)
 //! - [`store`] — opening `state.db` (schema policy, integrity check), catalog, opt-ins
 //! - [`unit_state`] — the published unit state (§3.5)
@@ -39,6 +40,7 @@ pub mod recovery;
 pub mod sample;
 pub mod schema;
 pub mod settings;
+pub mod shim;
 pub mod store;
 pub mod unit_state;
 

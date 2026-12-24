@@ -87,6 +87,8 @@ pub struct Runtime {
     pub versions: HashMap<Provider, String>,
     cycle: Option<Cycle>,
     cycles: u64,
+    /// The GUI coordinator writes the routing target (§4.3); a headless producer does not.
+    pub routing: bool,
 }
 
 pub fn now_epoch() -> Epoch {
@@ -152,6 +154,7 @@ impl Runtime {
             versions,
             cycle: None,
             cycles: 0,
+            routing: false,
         };
         let interval = rt.interval();
         rt.coord
@@ -185,6 +188,25 @@ impl Runtime {
         Ok(())
     }
 
+    /// §4.3: re-decide the routing target, when this runtime is the routing writer.
+    pub fn route(&mut self, now: Epoch) -> Result<Option<crate::routing::Routed>> {
+        if !self.routing {
+            return Ok(None);
+        }
+        let rules = crate::docs::rules(&self.settings);
+        crate::routing::route(&self.store, &self.model, &self.cfg, &rules, now).map(Some)
+    }
+
+    /// The auto-switch opt-in of a Codex account (§4.1). Turning one on also lifts the
+    /// suspension an activation or recovery left (§6.7 step 8); then the target is re-decided.
+    pub fn set_auto_switch(&mut self, id: &str, on: bool) -> Result<()> {
+        let now = now_epoch();
+        self.store.set_auto_switch(id, on, now)?;
+        self.reload()?;
+        self.route(now)?;
+        Ok(())
+    }
+
     /// After an account was added: the catalog revision changed, so every unit is read again and
     /// results of reads in flight are discarded (§6.2 revision guard).
     pub fn account_added(&mut self, id: &str) -> Result<()> {
@@ -204,6 +226,8 @@ impl Runtime {
         self.coord
             .set_revision(self.store.gates()?.catalog_revision);
         self.reload()?;
+        // The target's generation changed: revoked at once (§4.3 row 1).
+        self.route(now_epoch())?;
         let reqs = self.coord.request_refresh(&[id], now_epoch());
         self.start(reqs);
         Ok(())
@@ -219,7 +243,10 @@ impl Runtime {
             let reqs = self.coord.request_refresh(&[id], now_epoch());
             self.start(reqs);
         }
-        self.reload()
+        self.reload()?;
+        // A hidden target is revoked at once (§4.3 row 1).
+        self.route(now_epoch())?;
+        Ok(())
     }
 
     pub fn set_settings(&mut self, s: Settings) {
@@ -480,6 +507,7 @@ impl Runtime {
             }
             self.publish(&f, generation, now)?;
             self.reload()?;
+            self.route(now)?;
         }
         if self.tasks.is_empty()
             && let Some(c) = self.cycle.take()

@@ -152,6 +152,9 @@ where
     };
     let renew = |row: Row| {
         let mut t = cur.target.clone();
+        // A renewal re-binds the row to the catalog it was decided on; the shim requires
+        // `shim_target.catalogRevision == catalog.revision` (§4.3). `lastSwitchedAt` is kept.
+        t.catalog_revision = catalog_revision;
         t.renewed_at = now;
         t.valid_until = now + VALID_FOR_SECS;
         Decision {

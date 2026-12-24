@@ -309,11 +309,108 @@ fn activate(cfg: &Config, args: &[String]) -> i32 {
     }
 }
 
+/// `aq run codex -- <args>` (§6.5): the shim's contract, invoked explicitly. Transparent: the
+/// raw argument text after `--` reaches the real `codex` unchanged, and its exit code is ours.
+fn run_codex() -> i32 {
+    use aq_shim::{cmdline, launch};
+    let Some(tail) = cmdline::tail_after(&cmdline::own(), &["run", "codex"]) else {
+        eprintln!("aq: usage: aq run codex -- <codex arguments>");
+        return ExitCode::Usage.code();
+    };
+    launch::run(&launch::Context::from_env(), &tail, &launch::NoHooks)
+}
+
+/// The real `codex` version, if the capability matrix lists it (§5.7 "Real binary").
+fn matrix_version(cfg: &Config, path: &std::path::Path) -> Result<String, String> {
+    let out = std::process::Command::new(path)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|_| "could not run --version".to_string())?;
+    let v = aq_providers::version::parse_version(&String::from_utf8_lossy(&out.stdout))
+        .ok_or_else(|| "no version in its --version output".to_string())?;
+    match cfg.matrix.entry(aq_providers::capabilities::Cli::Codex, &v) {
+        Some(e) if e.read_verified => Ok(v),
+        Some(_) => Err(format!("version {v} is never wrapped")),
+        None => Err(format!("version {v} is not in the capability matrix")),
+    }
+}
+
+/// `aq shim enable | disable | status` (plain text, like `activate`). Changes the real User PATH.
+fn shim(cfg: &Config, args: &[String]) -> i32 {
+    use aq_shim::path_entry::Registry;
+    use aq_shim::setup;
+    let path = Registry::user_path();
+    match args.first().map(String::as_str) {
+        Some("enable") if args.len() == 1 => {
+            let mut candidates: Vec<std::path::PathBuf> =
+                aq_shim::resolve::desktop_bundle().into_iter().collect();
+            candidates.extend(cfg.codex.clone());
+            candidates.dedup();
+            match setup::enable(&cfg.root, &candidates, |p| matrix_version(cfg, p), &path) {
+                Ok(e) => {
+                    println!(
+                        "Shim enabled: {} is first in the User PATH.",
+                        e.entry.display()
+                    );
+                    println!("Real codex: {} ({})", e.real.display(), e.version);
+                    println!("Open a new terminal for the change to take effect.");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Not enabled: {e}");
+                    ExitCode::Internal.code()
+                }
+            }
+        }
+        Some("disable") if args.len() == 1 => match setup::disable(&cfg.root, &path) {
+            Ok(c) => {
+                println!(
+                    "{}",
+                    if c == aq_shim::path_entry::Change::Removed {
+                        "Shim disabled: its entry was removed from the User PATH."
+                    } else {
+                        "The shim was not in the User PATH; nothing changed."
+                    }
+                );
+                0
+            }
+            Err(e) => {
+                eprintln!("Not disabled: {e}");
+                ExitCode::Internal.code()
+            }
+        },
+        Some("status") if args.len() == 1 => {
+            let s = setup::status(&cfg.root, &path);
+            println!("entry:        {}", s.entry.display());
+            println!("first in PATH: {}", if s.first { "yes" } else { "no" });
+            println!(
+                "shim present: {}",
+                if s.shim_present { "yes" } else { "no" }
+            );
+            match s.real {
+                Some(r) => println!("real codex:   {}", r.display()),
+                None => println!("real codex:   not set"),
+            }
+            0
+        }
+        _ => {
+            eprintln!("usage: aq shim enable | disable | status");
+            ExitCode::Usage.code()
+        }
+    }
+}
+
 fn main() {
-    // Without it only a crash in one short moment could leave a child behind; reads still work.
-    let _ = aq_providers::job::contain_process();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str);
+    // Before the Job Object: the launched codex must outlive nothing and be contained by nothing
+    // the direct `codex` would not be (V6b transparency).
+    if cmd == Some("run") {
+        std::process::exit(run_codex());
+    }
+    // Without it only a crash in one short moment could leave a child behind; reads still work.
+    let _ = aq_providers::job::contain_process();
     if let Some("--version" | "-V") = cmd {
         println!(
             "aq {} (schema {})",
@@ -325,13 +422,14 @@ fn main() {
     let cfg = Config::from_env().map(Arc::new);
     let run = match (cmd, &cfg) {
         (Some("activate"), Ok(cfg)) => std::process::exit(activate(cfg, &args[1..])),
+        (Some("shim"), Ok(cfg)) => std::process::exit(shim(cfg, &args[1..])),
         (Some("read" | "pick" | "plan"), Err(_)) => fail(ExitCode::Internal, "internal error"),
         (Some("read"), Ok(cfg)) => read(cfg, &args[1..]),
         (Some("pick"), Ok(cfg)) => pick(cfg, &args[1..]),
         (Some("plan"), Ok(cfg)) => plan(cfg, &args[1..]),
         _ => fail(
             ExitCode::Usage,
-            "usage: aq read | pick codex | plan | activate <version>",
+            "usage: aq read | pick codex | plan | run codex -- <args> | activate <version> | shim enable|disable|status",
         ),
     };
     let code = match run {
