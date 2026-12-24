@@ -1,12 +1,12 @@
 # AI Quota 0.1.0 — release notes
 
-AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. Design: SPEC and PLAN 5.5 (amendments A1–A4).
+AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. Design: SPEC and PLAN 5.6 (amendments A1–A5).
 
 ## In this release (v0.1)
 
 - Dashboard (`aq-gui.exe`): cards, search, filter, sort, pin, nickname, rotation line, badge, tray, optional toasts.
 - CLI (`aq.exe`): `read [--provider codex|antigravity] [--refresh] [--all]`, `pick codex`, `plan [--provider …]`, and the operator command `activate <version>`. Exit codes are listed in SPEC §6.5.
-- Inventory: default logins are discovered; existing Codex homes can be registered, and Antigravity folders too on an isolation-verified `agy` (1.6.3 or 1.6.4). Any other `agy` version reads only the default login, and the tab says that version is not yet verified. Add account (managed `g1`).
+- Inventory: default logins are discovered; existing Codex homes can be registered, and Antigravity folders too on an isolation-verified `agy` (1.6.3 or 1.6.4). A folder belongs to one card; if a card's login is now in another folder, registering that folder moves the card there. Any other `agy` version reads only the default login, and the tab says that version is not yet verified. Add account (managed `g1`).
 - Antigravity: monitored read-only. On a version that is not isolation-verified, only the machine's default login is read.
 - State in `%LOCALAPPDATA%\AI-Quota` (SQLite), with activation, backups and state-loss recovery (SPEC §6.7), including Try again and Start over for a blocked recovery.
 
@@ -57,4 +57,4 @@ Run a rollback with the `aq.exe` of the version you are leaving. If a later mino
 
 ## Release checks (M8)
 
-On the release package, with fake CLIs and temporary data roots: T23–T25, T48, T51, T53 (end to end, with real process kills) and T57 pass; V2 holds on the release build; V8 stands as accepted (ADR 0003); V9 is open on the final build (see the report). `cargo audit` reports no vulnerability and `cargo deny check` passes. Details: `docs/review/evidence/M8-release-report.md` in the source repository.
+On the release package, with fake CLIs and temporary data roots: T23–T25, T48, T51, T53 (end to end, with real process kills) and T57 pass; V2 holds on the release build; V8 stands as accepted (ADR 0003); V9 is accepted on a 120-cycle run of the final build (D30; committed memory levels off at about 58 MiB). `cargo audit` reports no vulnerability and `cargo deny check` passes. Details: `docs/review/evidence/M8-release-report.md` in the source repository.
