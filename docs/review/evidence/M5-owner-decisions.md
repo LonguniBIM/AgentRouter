@@ -2,7 +2,7 @@
 
 **Source.** The decisions below answer SPEC questions Q42–Q47 of the [M5 report](M5-accounts-report.md). The Owner gave them in the M5 session on 2026-12-24, after running the real Antigravity Add ([M5-agy-add-owner-run.md](M5-agy-add-owner-run.md), PASS). The Owner's words: "Các quyết định theo đề xuất của bạn" ("The decisions as you proposed"). The proposals were given in that session and are restated here.
 
-SPEC 5.6 and PLAN 5.6 were not edited, and their hashes are unchanged. An amendment (A6, [AMD-20261224-16](../AMD-20261224-16-A6-M5-Decisions.md)) carries D33–D38 into the SPEC and PLAN text; it awaits the Owner's approval, as A3–A5 did.
+SPEC 5.6 and PLAN 5.6 were not edited, and their hashes are unchanged. An amendment (A6, [AMD-20261224-16](../AMD-20261224-16-A6-M5-Decisions.md)) carries D33–D38 into the SPEC and PLAN text. The Owner approved it on 2026-12-24 ([approval record](../AMD-20261224-16-A6-Approval.md)), so SPEC/PLAN 5.7 are authoritative.
 
 | Id | Question | Decision | State |
 |---|---|---|---|

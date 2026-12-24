@@ -2,7 +2,7 @@
 
 **Scope.** PLAN 5.6 §2, row M5, against SPEC 5.6 §5.3 (Add, with the Antigravity isolation protocol), §5.4 (Re-login), §5.5 (Hide and restore), §5.9 (no deletion of promoted generations) and §6.4 (profiles). SPEC 5.6 (`3C15BED8…0803`) and PLAN 5.6 (`B34DABAE…632C`) were checked at the start and at the end and are unchanged.
 
-**Result.** On fakes, in temporary data roots, T16, T17, T18, T40, T47 and T56 pass, and `scripts/check.ps1` exits 0 (211 tests passed, 0 failed, 18 ignored; the ignored ones are the real-CLI and real-window tests that need the Owner). The default logins are unchanged in every test that signs in. The Owner-run Antigravity Add on the real CLI **passed** on `agy` 1.6.4: see [M5-agy-add-owner-run.md](M5-agy-add-owner-run.md). The Owner answered SPEC questions Q42–Q47 below as D33–D38 ([M5-owner-decisions.md](M5-owner-decisions.md)); amendment A6 ([AMD-20261224-16](../AMD-20261224-16-A6-M5-Decisions.md)) carries them and waits for the Owner's approval.
+**Result.** On fakes, in temporary data roots, T16, T17, T18, T40, T47 and T56 pass, and `scripts/check.ps1` exits 0 (211 tests passed, 0 failed, 18 ignored; the ignored ones are the real-CLI and real-window tests that need the Owner). The default logins are unchanged in every test that signs in. The Owner-run Antigravity Add on the real CLI **passed** on `agy` 1.6.4: see [M5-agy-add-owner-run.md](M5-agy-add-owner-run.md). The Owner answered SPEC questions Q42–Q47 below as D33–D38 ([M5-owner-decisions.md](M5-owner-decisions.md)); amendment A6 ([AMD-20261224-16](../AMD-20261224-16-A6-M5-Decisions.md)) carries them, and the Owner approved it on 2026-12-24 ([approval record](../AMD-20261224-16-A6-Approval.md)).
 
 ## What was built
 
