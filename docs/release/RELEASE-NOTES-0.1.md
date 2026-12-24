@@ -6,7 +6,7 @@ AI Quota shows the Codex and Antigravity quota of many accounts on one Windows d
 
 - Dashboard (`aq-gui.exe`): cards, search, filter, sort, pin, nickname, rotation line, badge, tray, optional toasts.
 - CLI (`aq.exe`): `read [--provider codex|antigravity] [--refresh] [--all]`, `pick codex`, `plan [--provider …]`, and the operator command `activate <version>`. Exit codes are listed in SPEC §6.5.
-- Inventory: default logins are discovered; existing Codex homes can be registered, and Antigravity folders too on an isolation-verified `agy` (1.6.3). Add account (managed `g1`).
+- Inventory: default logins are discovered; existing Codex homes can be registered, and Antigravity folders too on an isolation-verified `agy` (1.6.3 or 1.6.4). Any other `agy` version reads only the default login, and the tab says that version is not yet verified. Add account (managed `g1`).
 - Antigravity: monitored read-only. On a version that is not isolation-verified, only the machine's default login is read.
 - State in `%LOCALAPPDATA%\AI-Quota` (SQLite), with activation, backups and state-loss recovery (SPEC §6.7), including Try again and Start over for a blocked recovery.
 

@@ -55,6 +55,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
 - [x] **M4b · Inventory** — exit criteria met (2026-12-23).
   - T15, T44, T54 and T55 pass, and there are screenshots of both tabs at three widths and at 100/125/150% (`docs/review/evidence/M4-screens/`).
   - V1 fixtures for `agy` 1.6.3 exist in both shapes: one profile run, one default-login run. The matrix entry is `readVerified`.
+  - `agy` 1.6.4 (2026-12-24, after `agy` updated itself): V10 PASS (`docs/review/evidence/V10-result-agy-1.6.4.md`); V1 fixtures in both shapes; matrix row `loginIsolation = verified`. A version missing from the matrix now shows "not yet verified to keep logins apart" (test `t54_unknown_agy_version_banner_says_unverified`).
   - The attempt statuses `isolation_unverified` and `identity_changed` are in a new golden file. The existing golden files are unchanged.
   - `aq-capture agy --profile` sets the isolation variable and refuses versions that are not isolation-verified.
   - SPEC questions Q23–Q32 were answered by the Owner as D13–D22 (`docs/review/evidence/M4-owner-decisions.md`). Amendment **A4** carries them; the Owner approved it on 2026-12-23, so SPEC/PLAN 5.5 are authoritative.
@@ -84,4 +85,4 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     2. Amendment A5, which carries D23, D25 and D26 into the SPEC, needs the Owner's approval.
 
 
-**Gate V10** (Antigravity login isolation) is Owner-run, per new `agy` version, with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`. `agy` 1.6.3 is PASS (`docs/review/evidence/V10-result.md`); `agy` 1.6.2 is not tested. After `agy` updates itself, profiles stay unread until V10 passes on the new version.
+**Gate V10** (Antigravity login isolation) is Owner-run, per new `agy` version, with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`. `agy` 1.6.3 is PASS (`docs/review/evidence/V10-result.md`), and so is 1.6.4 (`docs/review/evidence/V10-result-agy-1.6.4.md`); `agy` 1.6.2 is not tested. After `agy` updates itself, profiles stay unread until V10 passes on the new version.
