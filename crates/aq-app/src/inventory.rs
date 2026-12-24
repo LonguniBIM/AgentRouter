@@ -6,7 +6,7 @@
 
 use crate::config::Config;
 use aq_core::model::Provider;
-use aq_providers::agy::{AgyReader, AgyTarget};
+use aq_providers::agy::{AgyLoginFailure, AgyReader, AgyTarget};
 use aq_providers::capabilities::Cli;
 use aq_providers::codex::{CodexIdentity, CodexReader, LoginError};
 use aq_providers::{Cancel, ReadError};
@@ -39,6 +39,20 @@ pub enum FlowError {
     ReadFailed(String),
     Login(LoginError),
     Store(String),
+    /// `agy login` failed; the reason from its output (§5.3).
+    AgyLogin(AgyLoginFailure),
+    /// §5.3 step 2: the new folder was already signed in before the login (`PROFILE`).
+    Profile,
+    /// §5.3 step 5: the default Antigravity login changed during the login (`MAIN_CHANGED`).
+    MainChanged,
+    /// The login ended without leaving a session in the folder.
+    NoSession,
+    /// Re-login: another account than the card's signed in (§5.4).
+    WrongAccount {
+        label: String,
+    },
+    /// The installed `agy` is not isolation-verified: no Add or Re-login (§3.2, A2).
+    NotIsolated(String),
 }
 
 impl FlowError {
@@ -83,7 +97,60 @@ impl FlowError {
                 },
             },
             FlowError::Store(m) => format!("Could not save the account: {m}"),
+            FlowError::AgyLogin(f) => agy_login_text(f),
+            FlowError::Profile => "The new login folder was already signed in before the sign-in \
+                 started, so it cannot be told apart from another login. Nothing was changed."
+                .into(),
+            FlowError::MainChanged => "The default Antigravity login on this PC changed during \
+                 the sign-in. Nothing was added. Check which account the Antigravity app now uses."
+                .into(),
+            FlowError::NoSession => "The sign-in ended, but no login was saved. Nothing was changed."
+                .into(),
+            FlowError::WrongAccount { label } => format!(
+                "You signed in to another account than {label}. Nothing was changed; sign in to \
+                 the same account to renew its login."
+            ),
+            FlowError::NotIsolated(v) => format!(
+                "agy {v} is not yet verified to keep logins apart, so Add and Re-login are off."
+            ),
         }
+    }
+}
+
+fn agy_login_text(f: &AgyLoginFailure) -> String {
+    use AgyLoginFailure as F;
+    match f {
+        F::RateLimit => "Sign-in failed: too many attempts. Wait a while and try again.".into(),
+        F::VerificationRequired => {
+            "Google needs to verify this account first. Finish the verification in a browser, \
+             then try again."
+                .into()
+        }
+        F::Ineligible => "This account is not eligible for Antigravity.".into(),
+        F::WorkspacePolicy => {
+            "The account's workspace or administrator does not allow this sign-in.".into()
+        }
+        F::SetupRequired => {
+            "The account needs to finish its Antigravity setup first. Open Antigravity once with \
+             it, then try again."
+                .into()
+        }
+        F::ExpiredCode => "The sign-in code or link expired. Try again.".into(),
+        F::Denied => "Sign-in was denied.".into(),
+        F::Callback => {
+            "Sign-in could not finish: its local callback or port failed. Close other sign-in \
+             windows and try again."
+                .into()
+        }
+        F::Timeout => "Sign-in timed out. Nothing was changed.".into(),
+        F::Browser => "Sign-in could not use a browser. Open the link shown and try again.".into(),
+        F::Network => "Sign-in failed: network error. Check the connection and try again.".into(),
+        F::Storage => "Sign-in could not save its login file.".into(),
+        F::CodeExchange => "Sign-in failed while exchanging its code. Try again.".into(),
+        F::Cancelled => "Sign-in cancelled. Nothing was changed.".into(),
+        F::Spawn(m) => format!("Sign-in could not start: {m}"),
+        F::Unknown(Some(c)) => format!("Sign-in ended with exit code {c}."),
+        F::Unknown(None) => "Sign-in ended unexpectedly.".into(),
     }
 }
 
@@ -365,15 +432,16 @@ impl Pending {
                 .map_err(|e| FlowError::Store(e.to_string()))
         });
         if r.is_err() {
-            self.discard(store.root());
+            self.discard(store);
         }
         r
     }
 
     /// Deletes this Add's own `g1`. Only a path that still validates as a managed folder of an
     /// id that is not in the catalog can be deleted.
-    pub fn discard(&self, root: &DataRoot) {
-        if root.check_under_root(&self.dir).is_err() {
+    pub fn discard(&self, store: &Store) {
+        let root = store.root();
+        if root.check_under_root(&self.dir).is_err() || store.account(&self.id).is_ok() {
             return;
         }
         let _ = std::fs::remove_dir_all(&self.dir);

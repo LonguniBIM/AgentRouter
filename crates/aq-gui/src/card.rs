@@ -29,6 +29,20 @@ pub enum Action {
     CopyEmail(String),
     Rename,
     ManageAll,
+    /// §5.4, managed accounts only.
+    Relogin,
+    /// §5.5, after a confirmation.
+    Hide,
+}
+
+/// What the card menu may offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Allow {
+    /// The state database is writable (rename, hide).
+    pub writable: bool,
+    /// Re-login may start: writable, no sign-in running, and for Antigravity an
+    /// isolation-verified `agy` (§3.2, A2).
+    pub relogin: bool,
 }
 
 /// `dd/MM HH:mm`, `idle`, `not reported` or `—`.
@@ -123,7 +137,7 @@ pub fn show(
     rect: Rect,
     c: &Card,
     selected: bool,
-    writable: bool,
+    allow: Allow,
     probe: &mut Vec<Probe>,
 ) -> Vec<Action> {
     let mut out = Vec::new();
@@ -298,7 +312,7 @@ pub fn show(
     } else {
         resp
     };
-    menu_button(ui, menu, id, c, &resp, writable, &mut out, probe);
+    menu_button(ui, menu, id, c, &resp, allow, &mut out, probe);
     out
 }
 
@@ -309,7 +323,7 @@ fn menu_button(
     id: egui::Id,
     c: &Card,
     card: &Response,
-    writable: bool,
+    allow: Allow,
     out: &mut Vec<Action>,
     probe: &mut Vec<Probe>,
 ) {
@@ -343,12 +357,26 @@ fn menu_button(
         // A default login is not in the catalog, so there is nothing to name.
         if ui
             .add_enabled(
-                registered && writable,
+                registered && allow.writable,
                 egui::Button::new("Rename").shortcut_text("F2"),
             )
             .clicked()
         {
             out.push(Action::Rename);
+        }
+        // A registered folder is the user's: they sign in there themselves.
+        if c.kind == aq_core::model::ProfileKind::Managed
+            && ui
+                .add_enabled(allow.relogin, egui::Button::new("Re-login…"))
+                .clicked()
+        {
+            out.push(Action::Relogin);
+        }
+        if ui
+            .add_enabled(registered && allow.writable, egui::Button::new("Hide…"))
+            .clicked()
+        {
+            out.push(Action::Hide);
         }
         ui.separator();
         if ui.button("Manage all…").clicked() {

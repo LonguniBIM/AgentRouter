@@ -1,11 +1,12 @@
-# AI Quota 5.6 — Progress
+# AI Quota 5.7 — Progress
 
-This file tracks progress against the approved **PLAN 5.6** (`docs/review/PLAN-AI-Quota-5.6-candidate.md`, SHA-256 `B34DABAE…632C`) and **SPEC 5.6** (`3C15BED8…0803`). Approved amendments, A1–A4 on 2026-12-23 and A5 on 2026-12-24:
+This file tracks progress against the approved **PLAN 5.7** (`docs/review/PLAN-AI-Quota-5.7-candidate.md`, SHA-256 `400A2E36…AA42`) and **SPEC 5.7** (`14B1CBF3…8389`). Approved amendments, A1–A4 on 2026-12-23 and A5–A6 on 2026-12-24:
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
 - A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
 - A4, decisions D13–D22 from M4: `docs/review/AMD-20261223-14-A4-Approval.md`.
 - A5, decisions D23–D32 from M8: `docs/review/AMD-20261224-15-A5-Approval.md`.
+- A6, decisions D33–D38 from M5: `docs/review/AMD-20261224-16-A6-Approval.md`.
 
 PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
@@ -61,6 +62,15 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - `aq-capture agy --profile` sets the isolation variable and refuses versions that are not isolation-verified.
   - SPEC questions Q23–Q32 were answered by the Owner as D13–D22 (`docs/review/evidence/M4-owner-decisions.md`). Amendment **A4** carries them; the Owner approved it on 2026-12-23, so SPEC/PLAN 5.5 are authoritative.
 - [ ] **M5 · Accounts** — Codex, plus Antigravity Add/Re-login with the isolation protocol (A2). T56 is part of its exit, and one Owner-run Antigravity Add is recorded.
+  - **Built and tested on fakes (2026-12-24):** T16, T17, T18, T40, T47 and T56 pass in temporary data roots; the default logins are unchanged; `scripts/check.ps1` exits 0. See `docs/review/evidence/M5-accounts-report.md`.
+    - Antigravity Add with the isolation protocol of SPEC §5.3 (`PROFILE`, `MAIN_CHANGED`, duplicate, classified failure reasons, a verification link shown as text and never opened).
+    - Re-login for both providers: `g<N+1>` is recorded unpromoted, promoted in one transaction only on a matching identity, and deleted otherwise.
+    - Hide (with a confirmation) and restore; the full Manage window from the tab row.
+    - Start-up deletion of unpromoted generations. No code path deletes a promoted generation; a test locks the list of folder deletions.
+    - Start-up deletion of folders left by an interrupted Add (D33).
+  - **Owner-run Antigravity Add on the real CLI (2026-12-24): PASS** on `agy` 1.6.4 (`docs/review/evidence/M5-agy-add-owner-run.md`). The new login is in `g1` only, the default login is unchanged, both model groups were read, and `profiles\` is user-only. `agy login` opened the browser by itself (D36).
+  - SPEC questions Q42–Q47 were answered by the Owner as **D33–D38** (`docs/review/evidence/M5-owner-decisions.md`), all as proposed. Amendment **A6** carries them into SPEC/PLAN 5.7 (`docs/review/AMD-20261224-16-A6-M5-Decisions.md`); the Owner **approved it on 2026-12-24** (`docs/review/AMD-20261224-16-A6-Approval.md`), so SPEC/PLAN 5.7 are authoritative.
+  - **Exit criteria met.** M5 is ticked when its branch is merged.
 - [ ] **M6a · Shim**
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.

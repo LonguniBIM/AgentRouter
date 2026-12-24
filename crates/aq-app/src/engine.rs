@@ -1,6 +1,7 @@
 //! The GUI's background thread (SPEC §6.2, §6.7). It owns the writer lock, the store and the
 //! runtime; the window sends [`Cmd`]s and draws the latest [`Snapshot`]. Nothing here draws.
 
+use crate::accounts::{self, Expected, OldGenerations, PendingGeneration};
 use crate::config::Config;
 use crate::inventory::{self, FlowError, Pending, Verified};
 use crate::model::{LearnCache, Model};
@@ -59,6 +60,8 @@ pub enum Mode {
 pub enum FlowKind {
     Register,
     Add,
+    /// Re-login of a managed account (§5.4).
+    Relogin,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,13 +82,18 @@ pub struct Snapshot {
     /// Unix seconds of the next automatic refresh; `None` = off or paused.
     pub next_refresh: Option<Epoch>,
     pub flow: Flow,
+    /// A verification link the running sign-in printed: shown as text, never opened (§5.3).
+    pub flow_link: Option<String>,
+    /// Old (promoted, not active) generations per managed account, for Manage (§5.9).
+    pub old_generations: HashMap<String, OldGenerations>,
     /// The last command that failed, in words.
     pub notice: Option<String>,
     pub quit: bool,
 }
 
 impl Snapshot {
-    /// Whether the installed `agy` is isolation-verified (§3.2): the tab offers Register.
+    /// Whether the installed `agy` is isolation-verified (§3.2): the tab offers Register, Add and
+    /// Manage, and managed cards offer Re-login.
     pub fn agy_isolated(&self, cfg: &Config) -> bool {
         self.versions
             .get(&Provider::Antigravity)
@@ -118,6 +126,8 @@ pub enum Cmd {
     Pause(bool),
     Register(Provider, PathBuf),
     Add(Provider),
+    /// Re-login of a managed account (§5.4).
+    Relogin(String),
     CancelFlow,
     DismissFlow,
     DismissNotice,
@@ -152,6 +162,8 @@ impl Engine {
             versions: HashMap::new(),
             next_refresh: None,
             flow: Flow::Idle,
+            flow_link: None,
+            old_generations: HashMap::new(),
             notice: None,
             quit: false,
         };
@@ -244,6 +256,9 @@ enum FlowMsg {
     /// The folder, and its verified login with the card it moves, if any (Q41).
     Register(PathBuf, Result<(Verified, Option<String>), FlowError>),
     Add(Pending, Result<Verified, FlowError>),
+    Relogin(PendingGeneration, Result<Verified, FlowError>),
+    /// A verification link printed by the running sign-in.
+    Link(String),
 }
 
 struct Worker {
@@ -531,6 +546,11 @@ impl Worker {
 
     async fn normal(&mut self, store: Store, _writer: WriterLock) -> aq_store::Result<Next> {
         store.apply_restart_rules(now_epoch())?;
+        // §5.4: an interrupted re-login left an unpromoted generation; promoted ones stay (§5.9).
+        store.cleanup_unpromoted_generations()?;
+        // D33: an interrupted Add left a folder whose id is not in the catalog.
+        store.cleanup_orphan_profiles()?;
+        self.snap.old_generations = accounts::old_generations(&store);
         let settings = match Settings::load(&self.cfg.root) {
             Ok(s) => s.settings(),
             Err(e) => {
@@ -564,109 +584,159 @@ impl Worker {
             });
             self.sync(&rt);
             tokio::select! {
-                f = rt.next_finished() => {
-                    if let Some(f) = f {
-                        let r = rt.apply(f);
-                        self.note(r);
-                    }
-                }
-                () = tokio::time::sleep_until(due.into()), if on => {
-                    last = Instant::now();
-                    rt.refresh_all(None);
-                }
-                Some(m) = flow_rx.recv() => {
-                    let now = now_epoch();
-                    let (kind, r) = match m {
-                        FlowMsg::Register(dir, v) => (
-                            FlowKind::Register,
-                            v.and_then(|(v, moved)| {
-                                inventory::register(&rt.store, &v, &dir, now, moved.as_deref())
-                            }),
-                        ),
-                        FlowMsg::Add(p, v) => (FlowKind::Add, match v {
-                            Ok(v) => p.commit(&rt.store, &v, now).map(|()| (p.id, p.label)),
-                            Err(e) => {
-                                p.discard(rt.store.root());
-                                Err(e)
-                            }
-                        }),
-                    };
-                    self.snap.flow = match r {
-                        Ok((id, label)) => {
-                            let r = rt.account_added(&id);
-                            self.note(r);
-                            Flow::Done { kind, label }
-                        }
-                        Err(e) => Flow::Failed(kind, e),
-                    };
-                }
-                c = self.rx.recv() => match c {
-                    None | Some(Cmd::Quit) => {
-                        flow_cancel.cancel();
-                        // An Add in progress removes its own folder before the window goes.
-                        if running
-                            && let Ok(Some(FlowMsg::Add(p, _))) =
-                                tokio::time::timeout(Duration::from_secs(3), flow_rx.recv()).await
-                        {
-                            p.discard(rt.store.root());
-                        }
-                        rt.shutdown().await;
-                        return Ok(Next::Quit);
-                    }
-                    Some(Cmd::Refresh(p)) => {
-                        if p.is_none() {
-                            last = Instant::now();
-                        }
-                        rt.refresh_all(p);
-                    }
-                    Some(Cmd::Settings(s)) => {
-                        let r = s.save(&self.cfg.root);
-                        self.note(r);
-                        rt.set_settings(*s);
-                    }
-                    Some(Cmd::Rename(id, name)) => {
-                        let r = rt
-                            .store
-                            .set_nickname(&id, name.as_deref(), now_epoch())
-                            .and_then(|()| rt.reload());
-                        self.note(r);
-                    }
-                    Some(Cmd::SetHidden(id, hidden)) => {
-                        let r = rt.set_hidden(&id, hidden);
-                        self.note(r);
-                    }
-                    Some(Cmd::Pause(p)) => paused = p,
-                    Some(Cmd::Register(provider, dir)) if !running => {
-                        flow_cancel = Cancel::new();
-                        self.snap.flow = Flow::Running(FlowKind::Register, provider);
-                        self.spawn_register(&rt, provider, dir, flow_cancel.clone(), flow_tx.clone());
-                    }
-                    Some(Cmd::Add(provider)) if !running => {
-                        flow_cancel = Cancel::new();
-                        self.snap.flow = match self.spawn_add(
-                            &rt, provider, flow_cancel.clone(), flow_tx.clone(),
-                        ) {
-                            Ok(()) => Flow::Running(FlowKind::Add, provider),
-                            Err(e) => Flow::Failed(FlowKind::Add, e),
-                        };
-                    }
-                    Some(Cmd::CancelFlow) => flow_cancel.cancel(),
-                    Some(Cmd::DismissFlow) if !running => self.snap.flow = Flow::Idle,
-                    Some(Cmd::DismissNotice) => self.snap.notice = None,
-                    Some(Cmd::Acknowledge(id, belief)) => {
-                        let r = rt
-                            .store
-                            .acknowledge_reset(&id, &belief, now_epoch())
-                            .and_then(|()| rt.reload());
-                        self.note(r);
-                    }
-                    Some(Cmd::AcknowledgeStateLoss) => {
-                        let r = rt.store.acknowledge_state_loss().and_then(|()| rt.reload());
-                        self.note(r);
-                    }
-                    Some(_) => {}
-                }
+                           f = rt.next_finished() => {
+                               if let Some(f) = f {
+                                   let r = rt.apply(f);
+                                   self.note(r);
+                               }
+                           }
+                           () = tokio::time::sleep_until(due.into()), if on => {
+                               last = Instant::now();
+                               rt.refresh_all(None);
+                           }
+                           Some(m) = flow_rx.recv() => {
+                               let now = now_epoch();
+                               if let FlowMsg::Link(l) = m {
+                                   if matches!(self.snap.flow, Flow::Running(..)) {
+                                       self.snap.flow_link = Some(l);
+                                   }
+                                   continue;
+                               }
+                               self.snap.flow_link = None;
+                               let (kind, r) = match m {
+                                   FlowMsg::Link(_) => unreachable!("handled above"),
+                                   FlowMsg::Relogin(p, v) => {
+                                       let r = match v {
+                                           Ok(v) => p.commit(&rt.store, &v, now),
+                                           Err(e) => {
+                                               p.discard(&rt.store);
+                                               Err(e)
+                                           }
+                                       };
+                                       let r = r.and_then(|()| {
+                                           rt.generation_promoted(&p.id, p.n)
+                                               .map_err(|e| FlowError::Store(e.to_string()))
+                                       });
+                                       self.snap.old_generations = accounts::old_generations(&rt.store);
+                                       self.snap.flow = match r {
+                                           Ok(()) => Flow::Done { kind: FlowKind::Relogin, label: p.label },
+                                           Err(e) => Flow::Failed(FlowKind::Relogin, e),
+                                       };
+                                       continue;
+                                   }
+                                   FlowMsg::Register(dir, v) => (
+                                       FlowKind::Register,
+                                       v.and_then(|(v, moved)| {
+                                           inventory::register(&rt.store, &v, &dir, now, moved.as_deref())
+                                       }),
+                                   ),
+                                   FlowMsg::Add(p, v) => (FlowKind::Add, match v {
+                                       Ok(v) => p.commit(&rt.store, &v, now).map(|()| (p.id, p.label)),
+                                       Err(e) => {
+                                           p.discard(&rt.store);
+                                           Err(e)
+                                       }
+                                   }),
+                               };
+                               self.snap.flow = match r {
+                                   Ok((id, label)) => {
+                                       let r = rt.account_added(&id);
+                                       self.note(r);
+                                       Flow::Done { kind, label }
+                                   }
+                                   Err(e) => Flow::Failed(kind, e),
+                               };
+                           }
+                           c = self.rx.recv() => match c {
+                               None | Some(Cmd::Quit) => {
+                                   flow_cancel.cancel();
+                                   // An Add or Re-login in progress removes its own folder before the window
+                                   // goes; otherwise the next start does (§5.4).
+                                   let until = Instant::now() + Duration::from_secs(3);
+                                   if running {
+            loop {
+                                       match tokio::time::timeout_at(until.into(), flow_rx.recv()).await {
+                                           Ok(Some(FlowMsg::Link(_))) => continue,
+                                           Ok(Some(FlowMsg::Add(p, _))) => p.discard(&rt.store),
+                                           Ok(Some(FlowMsg::Relogin(p, _))) => p.discard(&rt.store),
+                                           _ => {}
+                                       }
+                                       break;
+                                   }
             }
+                                   rt.shutdown().await;
+                                   return Ok(Next::Quit);
+                               }
+                               Some(Cmd::Refresh(p)) => {
+                                   if p.is_none() {
+                                       last = Instant::now();
+                                   }
+                                   rt.refresh_all(p);
+                               }
+                               Some(Cmd::Settings(s)) => {
+                                   let r = s.save(&self.cfg.root);
+                                   self.note(r);
+                                   rt.set_settings(*s);
+                               }
+                               Some(Cmd::Rename(id, name)) => {
+                                   let r = rt
+                                       .store
+                                       .set_nickname(&id, name.as_deref(), now_epoch())
+                                       .and_then(|()| rt.reload());
+                                   self.note(r);
+                               }
+                               Some(Cmd::SetHidden(id, hidden)) => {
+                                   let r = rt.set_hidden(&id, hidden);
+                                   self.note(r);
+                               }
+                               Some(Cmd::Pause(p)) => {
+                                   paused = p;
+                                   if p {
+                                       self.snap.old_generations = accounts::old_generations(&rt.store);
+                                   }
+                               }
+                               Some(Cmd::Register(provider, dir)) if !running => {
+                                   flow_cancel = Cancel::new();
+                                   self.snap.flow = Flow::Running(FlowKind::Register, provider);
+                                   self.spawn_register(&rt, provider, dir, flow_cancel.clone(), flow_tx.clone());
+                               }
+                               Some(Cmd::Add(provider)) if !running => {
+                                   flow_cancel = Cancel::new();
+                                   self.snap.flow_link = None;
+                                   self.snap.flow = match self.spawn_add(
+                                       &rt, provider, flow_cancel.clone(), flow_tx.clone(),
+                                   ) {
+                                       Ok(()) => Flow::Running(FlowKind::Add, provider),
+                                       Err(e) => Flow::Failed(FlowKind::Add, e),
+                                   };
+                               }
+                               Some(Cmd::Relogin(id)) if !running => {
+                                   flow_cancel = Cancel::new();
+                                   self.snap.flow_link = None;
+                                   self.snap.flow = match self.spawn_relogin(
+                                       &rt, &id, flow_cancel.clone(), flow_tx.clone(),
+                                   ) {
+                                       Ok(p) => Flow::Running(FlowKind::Relogin, p),
+                                       Err(e) => Flow::Failed(FlowKind::Relogin, e),
+                                   };
+                               }
+                               Some(Cmd::CancelFlow) => flow_cancel.cancel(),
+                               Some(Cmd::DismissFlow) if !running => self.snap.flow = Flow::Idle,
+                               Some(Cmd::DismissNotice) => self.snap.notice = None,
+                               Some(Cmd::Acknowledge(id, belief)) => {
+                                   let r = rt
+                                       .store
+                                       .acknowledge_reset(&id, &belief, now_epoch())
+                                       .and_then(|()| rt.reload());
+                                   self.note(r);
+                               }
+                               Some(Cmd::AcknowledgeStateLoss) => {
+                                   let r = rt.store.acknowledge_state_loss().and_then(|()| rt.reload());
+                                   self.note(r);
+                               }
+                               Some(_) => {}
+                           }
+                       }
         }
     }
 
@@ -703,6 +773,16 @@ impl Worker {
         });
     }
 
+    /// The installed `agy` is known not to be isolation-verified: Add and Re-login are refused
+    /// before any folder is made (§3.2, A2). An unknown version is checked again by the flow.
+    fn agy_refused(&self) -> Option<FlowError> {
+        self.snap
+            .versions
+            .get(&Provider::Antigravity)
+            .filter(|v| !self.cfg.matrix.isolation_verified(v))
+            .map(|v| FlowError::NotIsolated(v.clone()))
+    }
+
     fn spawn_add(
         &self,
         rt: &Runtime,
@@ -710,23 +790,20 @@ impl Worker {
         cancel: Cancel,
         tx: mpsc::UnboundedSender<FlowMsg>,
     ) -> Result<(), FlowError> {
-        // The Antigravity isolation protocol of §5.3 belongs to M5 (T56).
-        if provider != Provider::Codex {
-            return Err(FlowError::CliUnsupported {
-                cli: "agy",
-                version: self
-                    .snap
-                    .versions
-                    .get(&provider)
-                    .cloned()
-                    .unwrap_or_default(),
-            });
+        match provider {
+            Provider::Codex => {
+                self.cfg
+                    .codex
+                    .as_ref()
+                    .ok_or(FlowError::CliMissing("codex"))?;
+            }
+            Provider::Antigravity => {
+                self.cfg.agy.as_ref().ok_or(FlowError::CliMissing("agy"))?;
+                if let Some(e) = self.agy_refused() {
+                    return Err(e);
+                }
+            }
         }
-        let bin = self
-            .cfg
-            .codex
-            .clone()
-            .ok_or(FlowError::CliMissing("codex"))?;
         let p = Pending::create(&rt.store, provider)?;
         let (cfg, codex, agy, job) = (
             self.cfg.clone(),
@@ -735,21 +812,92 @@ impl Worker {
             rt.job.clone(),
         );
         tokio::spawn(async move {
-            let login =
-                aq_providers::codex::login(&bin, &p.dir, &job, cfg.login_timeout, &cancel).await;
-            let r = match login {
-                Ok(()) => match inventory::verify(&cfg, &codex, &agy, provider, &p.dir, &cancel)
+            let r = match provider {
+                Provider::Codex => {
+                    let bin = cfg.codex.clone().expect("checked above");
+                    match aq_providers::codex::login(&bin, &p.dir, &job, cfg.login_timeout, &cancel)
+                        .await
+                    {
+                        Ok(()) => {
+                            match inventory::verify(&cfg, &codex, &agy, provider, &p.dir, &cancel)
+                                .await
+                            {
+                                // The login said it succeeded but left nothing to read.
+                                Err(FlowError::NoLogin) => {
+                                    Err(FlowError::Login(LoginError::Failed(Some(0))))
+                                }
+                                r => r,
+                            }
+                        }
+                        Err(e) => Err(FlowError::Login(e)),
+                    }
+                }
+                Provider::Antigravity => {
+                    let links = tx.clone();
+                    accounts::agy_protocol(&cfg, &agy, &p.dir, None, &cancel, move |l| {
+                        let _ = links.send(FlowMsg::Link(l));
+                    })
                     .await
-                {
-                    // The login said it succeeded but left nothing to read.
-                    Err(FlowError::NoLogin) => Err(FlowError::Login(LoginError::Failed(Some(0)))),
-                    r => r,
-                },
-                Err(e) => Err(FlowError::Login(e)),
+                }
             };
             let _ = tx.send(FlowMsg::Add(p, r));
         });
         Ok(())
+    }
+
+    /// Re-login (§5.4): records `g<N+1>` unpromoted, creates it, and logs in there.
+    fn spawn_relogin(
+        &self,
+        rt: &Runtime,
+        id: &str,
+        cancel: Cancel,
+        tx: mpsc::UnboundedSender<FlowMsg>,
+    ) -> Result<Provider, FlowError> {
+        let a = rt
+            .store
+            .account(id)
+            .map_err(|e| FlowError::Store(e.to_string()))?;
+        let provider = crate::model::parse_provider(&a.provider)
+            .ok_or_else(|| FlowError::Store(format!("unknown provider {}", a.provider)))?;
+        match provider {
+            Provider::Codex => {
+                self.cfg
+                    .codex
+                    .as_ref()
+                    .ok_or(FlowError::CliMissing("codex"))?;
+            }
+            Provider::Antigravity => {
+                self.cfg.agy.as_ref().ok_or(FlowError::CliMissing("agy"))?;
+                if let Some(e) = self.agy_refused() {
+                    return Err(e);
+                }
+            }
+        }
+        let p = PendingGeneration::create(&rt.store, id, now_epoch())?;
+        let (cfg, codex, agy, job) = (
+            self.cfg.clone(),
+            rt.codex.clone(),
+            rt.agy.clone(),
+            rt.job.clone(),
+        );
+        tokio::spawn(async move {
+            let expected: Expected = p.expected.clone();
+            let r = match provider {
+                Provider::Codex => {
+                    accounts::codex_relogin(&cfg, &codex, &agy, &job, &p.dir, &expected, &cancel)
+                        .await
+                }
+                Provider::Antigravity => {
+                    let links = tx.clone();
+                    accounts::agy_protocol(&cfg, &agy, &p.dir, Some(&expected), &cancel, move |l| {
+                        let _ = links.send(FlowMsg::Link(l));
+                    })
+                    .await
+                }
+            };
+            let _ = tx.send(FlowMsg::Relogin(p, r));
+        });
+        Ok(provider)
     }
 }
 
