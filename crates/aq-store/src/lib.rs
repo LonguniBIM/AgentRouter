@@ -20,6 +20,7 @@
 //!
 //! Nothing here reads or writes credentials, runs a CLI or sends a request.
 
+pub mod acl;
 pub mod actions;
 pub mod activation;
 pub mod admission;

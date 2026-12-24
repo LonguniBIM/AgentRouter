@@ -17,7 +17,7 @@ const DONE: Outcome = Outcome::Done {
 
 fn run(root: &DataRoot, hooks: &dyn Hooks) -> Outcome {
     let ch = Choose(Branch::MergeForward);
-    recovery::run(root, EPOCH + 7, NOW, None, &recovery::Env::new(hooks, &ch)).unwrap()
+    e2e::recovery_run(root, EPOCH + 7, NOW, &recovery::Env::new(hooks, &ch)).unwrap()
 }
 
 fn leave_with(
@@ -28,7 +28,20 @@ fn leave_with(
 ) -> aq_store::Result<Outcome> {
     let ch = Choose(branch);
     let env = recovery::Env::new(hooks, &ch);
-    recovery::leave_blocked(root, EPOCH + 8, NOW + 60, None, &env, how)
+    e2e::recovery_leave(root, EPOCH + 8, NOW + 60, &env, how)
+}
+
+/// In this process always: a merge defect needs the test-only `tamper_stage` hook, which a
+/// release build does not have.
+fn run_local(root: &DataRoot, hooks: &dyn Hooks) -> Outcome {
+    let ch = Choose(Branch::MergeForward);
+    recovery::run(root, EPOCH + 7, NOW, None, &recovery::Env::new(hooks, &ch)).unwrap()
+}
+
+fn leave_local(root: &DataRoot, how: Leave, hooks: &dyn Hooks) -> Outcome {
+    let ch = Choose(Branch::MergeForward);
+    let env = recovery::Env::new(hooks, &ch);
+    recovery::leave_blocked(root, EPOCH + 8, NOW + 60, None, &env, how).unwrap()
 }
 
 fn again(root: &DataRoot) -> Outcome {
@@ -78,6 +91,49 @@ fn move_away(r: &Root, name: &str) -> PathBuf {
     let to = r._dir.path().join(format!("moved-{name}"));
     std::fs::rename(r.root.path().join(name), &to).unwrap();
     to
+}
+
+/// D26: a reader during an open recovery (the window, `aq read`) opens `state.db` immutable. It
+/// creates no `-shm` or `-wal` after the R2 manifest, so R4 does not block on a file it made.
+#[test]
+fn t57_d26_reader_during_recovery_creates_no_live_file() {
+    for shm in [true, false] {
+        let r = root();
+        scenario(&r);
+        if !shm {
+            let _ = std::fs::remove_file(r.root.state_shm());
+        }
+        let root = r.root.clone();
+        let trio = move || {
+            ["state.db", "state.db-wal", "state.db-shm"]
+                .map(|f| std::fs::read(root.path().join(f)).ok())
+        };
+        let root = r.root.clone();
+        let probe = Probe(|p: &str| {
+            if p == "R2" {
+                let before = trio();
+                let s = aq_store::Store::open_reader(&root, aq_store::BUILD_SCHEMA).unwrap();
+                let n: i64 = s
+                    .conn()
+                    .query_row("SELECT count(*) FROM account", [], |r| r.get(0))
+                    .unwrap();
+                assert!(n >= 1);
+                drop(s);
+                assert!(
+                    trio() == before,
+                    "the reader changed a live file (shm {shm})"
+                );
+            }
+        });
+        let out = run(&r.root, &probe);
+        assert_eq!(
+            out,
+            Outcome::Done {
+                history_complete: true
+            },
+            "{out:?}"
+        );
+    }
 }
 
 #[test]
@@ -204,12 +260,12 @@ fn t57_r7_the_choice_is_asked_again() {
         };
         let r = root();
         scenario(&r);
-        let out = run(&r.root, &faulty());
+        let out = run_local(&r.root, &faulty());
         assert_blocked(&r.root, &out, step, &[], false);
         let kept = [folder(&r.root).join("lost"), r.root.backups_dir()];
         let before = kept.each_ref().map(|d| tree_hashes(d));
         let id = journal(&r.root).recovery_id;
-        let out = leave_with(&r.root, Leave::TryAgain, Branch::MergeForward, &faulty()).unwrap();
+        let out = leave_local(&r.root, Leave::TryAgain, &faulty());
         assert_blocked(&r.root, &out, step, &[], false);
 
         // Another answer: start empty. The first choice and its files are gone.
@@ -301,7 +357,7 @@ fn t57_crash_before_and_after_the_journal_write() {
     scenario(&r);
     let mut h = FailAt::none();
     h.tamper = Some(duplicate_action);
-    run(&r.root, &h);
+    run_local(&r.root, &h);
     let h = FailAt::new("D20:before", Fault::Crash);
     leave_with(&r.root, Leave::TryAgain, Branch::MergeForward, &h).unwrap_err();
     assert_eq!(journal(&r.root).state, JournalState::Blocked);
@@ -331,4 +387,43 @@ fn t57_second_process_gets_exit_9_and_nothing_else_can_be_left() {
     // A recovery that is not blocked cannot be left.
     let e = leave_with(&r.root, Leave::StartOver, Branch::Empty, &FailAt::none()).unwrap_err();
     assert!(matches!(e, Error::Journal(_)), "{e}");
+}
+
+/// M8 finding: L passes R5 as readable-partial, but holds damaged pages that only the merge
+/// reads. R7a blocks (it used to fail with an error and leave every gate closed, with no way
+/// on); Try again asks R6 again, and restoring K alone reaches R10.
+#[test]
+fn t57_r7a_damaged_l_blocks_and_another_choice_finishes() {
+    let r = root();
+    scenario(&r);
+    let p = r.root.state_db();
+    let mut bytes = std::fs::read(&p).unwrap();
+    let n = bytes.len();
+    for b in &mut bytes[n / 2..(n / 2 + 4096).min(n)] {
+        *b = 0x5a;
+    }
+    std::fs::write(&p, bytes).unwrap();
+    let out = run(&r.root, &FailAt::none());
+    assert!(
+        matches!(&out, Outcome::Blocked(s) if s.contains("could not be read during the merge")),
+        "{out:?}"
+    );
+    assert_blocked(&r.root, &out, RStep::R7a, &[], false);
+    let id = journal(&r.root).recovery_id;
+    let out = leave_with(
+        &r.root,
+        Leave::TryAgain,
+        Branch::BackupOnly,
+        &FailAt::none(),
+    )
+    .unwrap();
+    assert_eq!(
+        out,
+        Outcome::Done {
+            history_complete: false
+        }
+    );
+    let j = journal(&r.root);
+    assert_eq!(j.recovery_id, id);
+    assert_eq!(j.choice.unwrap().branch, Branch::BackupOnly);
 }

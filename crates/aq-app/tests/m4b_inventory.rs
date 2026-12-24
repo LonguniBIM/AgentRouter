@@ -159,6 +159,27 @@ fn t15_add_account_and_duplicates() {
             .unwrap()
             .is_dir()
     );
+    // D23 (SPEC §6.8): `profiles\` keeps only the user's entry, and nothing is inherited from
+    // the parent folder; g1 and the files the CLI wrote there inherit only that entry.
+    let profiles = aq_store::acl::access_of(&lab.cfg.root.profiles_dir()).unwrap();
+    assert!(
+        profiles.protected && profiles.user_only && profiles.entries == 1,
+        "{profiles:?}"
+    );
+    let g1 = lab
+        .cfg
+        .root
+        .managed_generation_dir("codex", "codex-acc1", 1)
+        .unwrap();
+    assert!(aq_store::acl::access_of(&g1).unwrap().user_only);
+    for f in std::fs::read_dir(&g1).unwrap() {
+        let f = f.unwrap().path();
+        assert!(
+            aq_store::acl::access_of(&f).unwrap().user_only,
+            "{}",
+            f.display()
+        );
+    }
 
     // Duplicates point to the existing card, or to the restore path.
     for (n, id, hidden, external) in [

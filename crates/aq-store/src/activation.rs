@@ -70,6 +70,12 @@ pub struct Env<'a> {
     pub hooks: &'a dyn Hooks,
     pub publication_wait: Duration,
     pub quiesce_wait: Duration,
+    /// Step 6's migrations: this build's [`migrations`]. A test stands in for a later build
+    /// with its own list (T24).
+    pub migrations: &'a [Migration],
+    /// The schema this build writes: [`crate::BUILD_SCHEMA`]. A test stands in for a later
+    /// build that runs a rollback (T24).
+    pub build: SchemaVersion,
 }
 
 impl<'a> Env<'a> {
@@ -79,6 +85,8 @@ impl<'a> Env<'a> {
             hooks,
             publication_wait: PUBLICATION_WAIT,
             quiesce_wait: QUIESCE_WAIT,
+            migrations: migrations(),
+            build: crate::BUILD_SCHEMA,
         }
     }
 }
@@ -104,6 +112,11 @@ impl Outcome {
 pub fn activate(root: &DataRoot, req: &Request<'_>, env: &Env<'_>) -> Result<Outcome> {
     // Step 1: own.
     let alock = ActivationLock::try_acquire(root)?;
+    // D25: a build that would open the database read-only cannot write step 3, so it refuses
+    // before anything is published, and a journal it finds is left to a build that can.
+    if let Some(why) = read_only_reason(root, env.build) {
+        return Err(Error::ReadOnly(why));
+    }
     let journal = match Journal::read(root)? {
         Some(j) if !j.is_done() => {
             if j.kind != JournalKind::Activation {
@@ -120,6 +133,40 @@ pub fn activate(root: &DataRoot, req: &Request<'_>, env: &Env<'_>) -> Result<Out
         }
     };
     run(root, alock, None, journal, req, env)
+}
+
+/// Why `build` would open `state.db` read-only (§6.7 schema policy), if it would. A database
+/// that cannot be read is left to the steps (recovery), so it gives `None` here.
+fn read_only_reason(root: &DataRoot, build: SchemaVersion) -> Option<String> {
+    if !root.state_db().exists() {
+        return None;
+    }
+    let conn = rusqlite::Connection::open_with_flags(
+        root.state_db(),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let v: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .ok()?;
+    let found = SchemaVersion::from_user_version(v);
+    if found.major != build.major {
+        return Some(format!(
+            "the state has schema {}.{}; this build writes schema {}.x only",
+            found.major, found.minor, build.major
+        ));
+    }
+    let min: u32 = conn
+        .query_row("SELECT min_writer_minor FROM meta WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .ok()?;
+    (build.minor < min).then(|| {
+        format!(
+            "the state needs a writer of schema {}.{} or later; this build is {}.{}. Run the activation with the later build's aq.exe",
+            build.major, min, build.major, build.minor
+        )
+    })
 }
 
 fn record(root: &DataRoot, j: &mut Journal, step: u8, env: &Env<'_>) -> Result<()> {
@@ -193,7 +240,7 @@ fn run(
     if resume_at <= 3 {
         record(root, &mut j, 3, env)?;
     }
-    let store = open_owned(root, &writer, crate::BUILD_SCHEMA, req.now)?;
+    let store = open_owned(root, &writer, env.build, req.now)?;
     env.hooks.at("A3:before")?;
     store.suspend_automation(req.now)?;
     env.hooks.at("A3")?;
@@ -237,7 +284,7 @@ fn run(
             let mut cur = found;
             let tx = store.conn().unchecked_transaction()?;
             while cur < req.target_schema {
-                let Some(m) = migrations().iter().find(|m| m.from == cur) else {
+                let Some(m) = env.migrations.iter().find(|m| m.from == cur) else {
                     drop(tx);
                     return block(
                         root,

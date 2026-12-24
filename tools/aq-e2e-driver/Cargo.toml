@@ -1,0 +1,12 @@
+[package]
+name = "aq-e2e-driver"
+description = "Test-only: runs activation or recovery of the release-built `aq-store` in its own process and stops at each numbered point, so a test can kill it for real (PLAN M8, T48/T51/T53/T57). Never shipped."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aq-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true

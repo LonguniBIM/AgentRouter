@@ -63,5 +63,22 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
+  - **v0.1 (2026-12-24): not ticked.**
+    - Passing on the final release package:
+      - T15 (D23), T23–T25, T48, T51 and T53 (end to end, with real process kills) and T57;
+      - V2;
+      - `check.ps1`: 195 passed;
+      - `cargo audit` (after `rusqlite` 0.44) and `cargo deny check`;
+      - the PLAN §7.4 read-only check against the real CLIs.
+    - V8 stands under D1.
+    - See `docs/review/evidence/M8-release-report.md`.
+  - The Owner answered Q33–Q39 as **D23–D29** (`docs/review/evidence/M8-owner-decisions.md`). These are in code:
+    - D23: user-only ACL on `profiles\`;
+    - D25: a read-only build refuses `activate` with exit 7;
+    - D26: an immutable reader during recovery.
+  - Open before the v0.1 release:
+    1. **V9 fails on the final build**, 2 of 2 runs: committed memory spread 8.29% and 8.12% against a 5% limit, and Antigravity makespans over the limit. It was PASS on the build before D23/D25/D26. The next step is an A/B run on a quiet machine (`V9-result-M8.md`).
+    2. Amendment A5, which carries D23, D25 and D26 into the SPEC, needs the Owner's approval.
+
 
 **Gate V10** (Antigravity login isolation) is Owner-run, per new `agy` version, with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`. `agy` 1.6.3 is PASS (`docs/review/evidence/V10-result.md`); `agy` 1.6.2 is not tested. After `agy` updates itself, profiles stay unread until V10 passes on the new version.

@@ -4,3 +4,4 @@
 !docs/**/*.png
 !Weekly-4-*.png
 .env
+/dist/

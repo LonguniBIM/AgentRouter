@@ -258,7 +258,9 @@ impl Pending {
             .root()
             .managed_generation_dir(crate::model::provider_name(provider), &id, 1)
             .map_err(|p| FlowError::Store(p.to_string()))?;
-        std::fs::create_dir_all(&dir).map_err(|e| FlowError::Store(e.to_string()))?;
+        // User-only access (SPEC §6.8, D23): the CLI writes its credentials here.
+        aq_store::acl::create_private_dir(&store.root().profiles_dir(), &dir)
+            .map_err(|e| FlowError::Store(e.to_string()))?;
         Ok(Pending {
             provider,
             id,

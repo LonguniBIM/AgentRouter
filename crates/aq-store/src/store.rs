@@ -203,10 +203,27 @@ impl Store {
 
     /// Open read-only, as the CLI and the shim do. Never creates anything.
     pub fn open_reader(root: &DataRoot, build: SchemaVersion) -> Result<Store> {
-        let conn = Connection::open_with_flags(
-            root.state_db(),
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
+        // D26: while a recovery journal is not done, the live files belong to the recovery,
+        // whose R2 manifest records them. A reader then opens `state.db` immutable: SQLite reads
+        // the main file only and never creates or changes `-wal` or `-shm` (R4 would block on
+        // them). The values are stale either way (T30a).
+        let recovering = matches!(
+            crate::journal::Journal::read(root),
+            Ok(Some(j)) if j.kind == crate::journal::JournalKind::Recovery && !j.is_done()
+        );
+        let conn = if recovering {
+            Connection::open_with_flags(
+                immutable_uri(&root.state_db()),
+                OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                    | OpenFlags::SQLITE_OPEN_URI,
+            )?
+        } else {
+            Connection::open_with_flags(
+                root.state_db(),
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?
+        };
         conn.busy_timeout(Duration::from_secs(2))?;
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         let found = SchemaVersion::from_user_version(v);
@@ -502,4 +519,18 @@ impl AccountRow {
             updated_at: r.get(9)?,
         })
     }
+}
+
+/// A SQLite URI for `path`, opened read-only and immutable (D26).
+fn immutable_uri(path: &std::path::Path) -> String {
+    let mut uri = String::from("file:///");
+    for c in path.to_string_lossy().chars() {
+        match c {
+            '\\' => uri.push('/'),
+            '%' | '?' | '#' | ' ' => uri.push_str(&format!("%{:02X}", c as u32)),
+            c => uri.push(c),
+        }
+    }
+    uri.push_str("?mode=ro&immutable=1");
+    uri
 }

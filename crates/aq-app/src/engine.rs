@@ -415,7 +415,10 @@ impl Worker {
         });
         match r {
             Ok(_) => Ok(Next::Reopen),
-            Err(Error::ActivationBusy | Error::AdmissionTimeout) => Ok(self.waiting().await),
+            // D25: this build would open the state read-only; a later build finishes it.
+            Err(Error::ActivationBusy | Error::AdmissionTimeout | Error::ReadOnly(_)) => {
+                Ok(self.waiting().await)
+            }
             Err(e) => Err(e),
         }
     }

@@ -35,11 +35,14 @@ pub enum Error {
 
 impl Error {
     /// Exit code of `aq activate` (§6.5): 9 when another process owns the journal, 8 when the
-    /// admission lock cannot be taken or the run ended `blocked`.
+    /// admission lock cannot be taken or the run ended `blocked`, 7 when this build would open
+    /// the state read-only (D25).
     pub fn activate_exit_code(&self) -> i32 {
         match self {
             Error::ActivationBusy => 9,
             Error::AdmissionTimeout => 8,
+            // D25: this build would open the state read-only; nothing was changed.
+            Error::ReadOnly(_) => 7,
             _ => 1,
         }
     }

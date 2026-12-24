@@ -657,7 +657,9 @@ impl Run<'_> {
             attach(&conn, &f.work().join("state.db"), "l")?;
             sources.push(("l", "L"));
         }
-        let failures = {
+        // A source that the classification found readable can still hold damaged pages that only
+        // the merge reads. That blocks R7a, like a failed check; Try again asks R6 again (D20).
+        let transformed = (|| -> Result<Vec<(u8, usize)>> {
             let tx = conn.unchecked_transaction()?;
             for (schema_name, tag) in &sources {
                 copy_source(&tx, schema_name, tag)?;
@@ -679,7 +681,17 @@ impl Run<'_> {
                 .filter(|(n, c)| *c > 0 && Some(*n) != skip)
                 .collect();
             tx.commit()?;
-            failures
+            Ok(failures)
+        })();
+        let failures = match transformed {
+            Ok(f) => f,
+            Err(Error::Sql(e)) if is_corruption(&e) => {
+                drop(conn);
+                return self
+                    .block(format!("a source could not be read during the merge: {e}"))
+                    .map(Some);
+            }
+            Err(e) => return Err(e),
         };
         for (s, _) in &sources {
             conn.execute(&format!("DETACH DATABASE {s}"), [])?;

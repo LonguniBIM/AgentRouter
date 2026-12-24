@@ -13,6 +13,16 @@ use std::time::Duration;
 fn env_run(root: &DataRoot, hooks: &dyn aq_store::hooks::Hooks) -> aq_store::Result<Outcome> {
     let ch = Choose(Branch::MergeForward);
     let env = recovery::Env::new(hooks, &ch);
+    e2e::recovery_run(root, EPOCH + 7, NOW, &env)
+}
+
+/// In this process always: the merge defect below needs the test-only `tamper_stage` hook.
+fn env_run_in_process(
+    root: &DataRoot,
+    hooks: &dyn aq_store::hooks::Hooks,
+) -> aq_store::Result<Outcome> {
+    let ch = Choose(Branch::MergeForward);
+    let env = recovery::Env::new(hooks, &ch);
     recovery::run(root, EPOCH + 7, NOW, None, &env)
 }
 
@@ -379,7 +389,7 @@ fn t53_second_initiator_during_each_step_exits_9_and_admissions_fail_closed() {
             owner: 1,
             now: NOW,
         };
-        let e = aq_store::activation::activate(&root2, &req, &env).unwrap_err();
+        let e = e2e::activate(&root2, &req, &env).unwrap_err();
         assert_eq!(e.activate_exit_code(), 9, "{p}");
         // Every admission between R1 and R10 fails closed.
         assert!(
@@ -415,7 +425,7 @@ fn t53_missing_preload_check_fails_r7b_constraint_blocked_nothing_promoted() {
     scenario(&r);
     let mut h = FailAt::none();
     h.tamper = Some(duplicate_action);
-    let out = env_run(&r.root, &h).unwrap();
+    let out = env_run_in_process(&r.root, &h).unwrap();
     assert!(
         matches!(&out, Outcome::Blocked(s) if s.contains("pre-load check failed: [(2,")),
         "{out:?}"
@@ -428,7 +438,7 @@ fn t53_missing_preload_check_fails_r7b_constraint_blocked_nothing_promoted() {
     let mut h = FailAt::none();
     h.tamper = Some(duplicate_action);
     h.skip_check = Some(2);
-    let out = env_run(&r.root, &h).unwrap();
+    let out = env_run_in_process(&r.root, &h).unwrap();
     assert!(
         matches!(&out, Outcome::Blocked(s) if s.contains("R7b constraint failure")),
         "{out:?}"
