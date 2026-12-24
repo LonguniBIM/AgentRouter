@@ -65,7 +65,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
-  - **v0.1 (2026-12-24): exit criteria met** (V9 by D30, design by A5). Release waits for the merge of PR #3; no tag yet.
+  - **v0.1 (2026-12-24): released.** Exit criteria met (V9 by D30, design by A5). PR #3 merged as `aba0c74`; tag `v0.1.0` on that commit; GitHub release https://github.com/LonguniBIM/AgentRouter/releases/tag/v0.1.0 with `ai-quota-0.1.0-windows-x64.zip` (SHA-256 `98661d47…f988`; `aq-gui.exe` `7F75FEBB…`, `aq.exe` `C06AE772…`). The `RELEASE-NOTES.md` inside that zip was frozen with the tested package and still names SPEC/PLAN 5.5 and V9 as open; `docs/release/RELEASE-NOTES-0.1.md` is current.
     - Passing on the final release package:
       - T15 (D23), T23–T25, T48, T51 and T53 (end to end, with real process kills) and T57;
       - V2;
