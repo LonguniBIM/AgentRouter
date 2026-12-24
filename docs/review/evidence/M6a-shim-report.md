@@ -54,7 +54,7 @@
 
 ## SPEC questions for the Owner (Q48–Q57)
 
-Each states the interpretation implemented and a recommended answer. Nothing in the SPEC or PLAN was changed.
+Each states the interpretation implemented and a recommended answer. Nothing in the SPEC or PLAN was changed. **Answered:** on 2026-12-25 the Owner took every recommendation, so Q48–Q57 are D39–D48 ([M6a-owner-decisions.md](M6a-owner-decisions.md)). Amendment A7 ([AMD-20261225-17](../AMD-20261225-17-A7-M6a-Decisions.md)) carries them; the Owner approved it on 2026-12-25 ([approval record](../AMD-20261225-17-A7-Approval.md)).
 
 - **Q48. How the shim finds its data root.** SPEC §5.7 does not say. Implemented: `AQ_DATA_ROOT` (development and tests), else the parent of the shim's `bin` folder when it holds `settings.json` or `state.db` (the installed layout `<root>\bin\codex.exe`), else `%LOCALAPPDATA%\AI-Quota`. The shim never creates the folder. **Recommend:** adopt as written.
 - **Q49. A command to turn the shim on and off.** §6.5 lists no such command, and the window has no shim toggle yet. Implemented: `aq shim enable | disable | status` (plain text, exit 0 / 2 / internal), which change the real User PATH; the engine has `Cmd::SetAutoSwitch` for a future window toggle. **Recommend:** add `aq shim …` to §6.5, and put a "Route `codex` through AI Quota" switch in Settings and per-card "Auto-switch" in the card menu in the v0.2 window work.

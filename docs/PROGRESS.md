@@ -1,12 +1,13 @@
-# AI Quota 5.7 — Progress
+# AI Quota 5.8 — Progress
 
-This file tracks progress against the approved **PLAN 5.7** (`docs/review/PLAN-AI-Quota-5.7-candidate.md`, SHA-256 `400A2E36…AA42`) and **SPEC 5.7** (`14B1CBF3…8389`). Approved amendments, A1–A4 on 2026-12-23 and A5–A6 on 2026-12-24:
+This file tracks progress against the approved **PLAN 5.8** (`docs/review/PLAN-AI-Quota-5.8-candidate.md`, SHA-256 `F7F236B5…EF97`) and **SPEC 5.8** (`326392CE…6435`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24 and A7 on 2026-12-25:
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
 - A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
 - A4, decisions D13–D22 from M4: `docs/review/AMD-20261223-14-A4-Approval.md`.
 - A5, decisions D23–D32 from M8: `docs/review/AMD-20261224-15-A5-Approval.md`.
 - A6, decisions D33–D38 from M5: `docs/review/AMD-20261224-16-A6-Approval.md`.
+- A7, decisions D39–D48 from M6a: `docs/review/AMD-20261225-17-A7-Approval.md`.
 
 PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
@@ -71,12 +72,13 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - **Owner-run Antigravity Add on the real CLI (2026-12-24): PASS** on `agy` 1.6.4 (`docs/review/evidence/M5-agy-add-owner-run.md`). The new login is in `g1` only, the default login is unchanged, both model groups were read, and `profiles\` is user-only. `agy login` opened the browser by itself (D36).
   - SPEC questions Q42–Q47 were answered by the Owner as **D33–D38** (`docs/review/evidence/M5-owner-decisions.md`), all as proposed. Amendment **A6** carries them into SPEC/PLAN 5.7 (`docs/review/AMD-20261224-16-A6-M5-Decisions.md`); the Owner **approved it on 2026-12-24** (`docs/review/AMD-20261224-16-A6-Approval.md`), so SPEC/PLAN 5.7 are authoritative.
   - **Done (2026-12-24).** Exit criteria met; PR #5 merged as `f78e765`.
-- [ ] **M6a · Shim** — the gates are V6a and V6b.
+- [x] **M6a · Shim** — the gates are V6a and V6b.
   - **Built and tested on fakes (2026-12-25), branch `claude/m6a-shim-b44491`:** T31–T33, T36, T39, T41, T46 and T52 pass in temporary data roots; V6b passes with `fake-codex` as the real binary (byte-identical argv, stdin, stdout, stderr, exit code; p95 overhead 15.5 ms pass-through and 18.4 ms with a target over 200 launches); `scripts/check.ps1` exits 0. See `docs/review/evidence/M6a-shim-report.md`.
     - Routing writer in the GUI coordinator (§4.3); the shim's one-transaction read snapshot and contract; real-binary resolution (npm `codex` never wrapped); config copy; launch and pass-through; `aq run codex`; `aq shim enable | disable | status` for the User PATH entry.
     - The built-in matrix keeps `shimWraps: false` until V6a passes (Q54), so a shipped shim only passes through.
   - **V6a PASS (2026-12-25, with the Owner's yes):** `codex` resolved to the shim in PowerShell 7 and 5.1 (with and without profile), cmd, Git Bash and Python (`shutil.which`, `subprocess`). The User PATH was byte-identical afterwards. See `docs/review/evidence/V6a-result.md`.
-  - **Open:** SPEC questions Q48–Q57 await the Owner (decisions from D39, amendment A7, which would also set `shimWraps` for 0.179.0). After that, the branch needs a merge.
+  - The Owner answered Q48–Q57 as **D39–D48** on 2026-12-25 (`docs/review/evidence/M6a-owner-decisions.md`), all as proposed. Amendment **A7** carries them into SPEC/PLAN 5.8 (`docs/review/AMD-20261225-17-A7-M6a-Decisions.md`); the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-17-A7-Approval.md`), so SPEC/PLAN 5.8 are authoritative.
+  - **Done (2026-12-25).** Exit criteria met; PR #7 merged as `1d3591d`. Opened by A7: `shimWraps: true` for Codex 0.179.0 (D45) and `admission.lock` created at writer open (D42). The window switches (D40) come with the v0.2 window work, the opt-in cadence (D46) with M6b, and shim packaging (D47) with the v0.2 release.
 - [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
