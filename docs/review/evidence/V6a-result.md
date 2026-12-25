@@ -10,7 +10,7 @@
 
 ```
 Shim enabled: D:\aq-test\m6a-v6a\AI-Quota\bin is first in the User PATH.
-Real codex: C:\Users\Admin\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe (0.179.0)
+Real codex: C:\Users\<user>\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe (0.179.0)
 Open a new terminal for the change to take effect.
 entry:        D:\aq-test\m6a-v6a\AI-Quota\bin
 first in PATH: yes

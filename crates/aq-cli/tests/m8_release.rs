@@ -590,14 +590,17 @@ fn secrets_in(text: &str) -> Vec<String> {
         "cookie:",
     ] {
         for (i, _) in lower.match_indices(key) {
-            // A key with a value: `"key": "<8+ chars>"` or `key=<8+ chars>`.
+            // A key with a value: `"key": "<8+ chars>"` or `key=<8+ chars>`. The key must be
+            // followed by `:` or `=`: in a binary, `CODEX_ACCESS_TOKEN` runs straight into the
+            // next string literal, which is not a value (D47 evidence, T25 finding).
             let rest = &text[i + key.len()..text.len().min(i + key.len() + 60)];
-            let v: String = rest
-                .trim_start_matches(['"', ':', '=', ' '])
+            let value = rest.trim_start_matches(['"', ':', '=', ' ']);
+            let separated = rest[..rest.len() - value.len()].contains([':', '=']);
+            let v: String = value
                 .chars()
                 .take_while(|c| !matches!(c, '"' | ' ' | ',' | '}' | '\n' | '\r'))
                 .collect();
-            if v.len() >= 8 && !v.starts_with('<') && !v.starts_with("REDACTED") {
+            if separated && v.len() >= 8 && !v.starts_with('<') && !v.starts_with("REDACTED") {
                 found.push(format!("{key} value"));
             }
         }
@@ -659,6 +662,31 @@ fn secrets_in(text: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// T25's own rules, on text (not ignored: runs in `check.ps1`).
+#[test]
+fn t25_rules_find_key_values_but_not_names_run_together() {
+    for hit in [
+        r#"{"access_token": "abcdefgh1234"}"#,
+        "refresh_token=abcdefgh1234",
+        r#""id_token":"abcdefgh1234""#,
+    ] {
+        assert_eq!(secrets_in(hit).len(), 1, "{hit}");
+    }
+    for miss in [
+        "CODEX_API_KEYCODEX_ACCESS_TOKENGEMINI_API_KEYGOOGLE_API_KEY",
+        r#"{"access_token": "<redacted>"}"#,
+        "access_token=REDACTED_VALUE",
+        "the access_token field",
+        r"C:\Users\<user>\AppData",
+    ] {
+        assert!(secrets_in(miss).is_empty(), "{miss}");
+    }
+    assert_eq!(
+        secrets_in(r"C:\Users\someone\AppData"),
+        vec!["profile path someone".to_string()]
+    );
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {

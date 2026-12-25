@@ -31,12 +31,12 @@ Date: 2026-12-25. Base: `main` at `85d57e9`. SPEC/PLAN 5.10 (SPEC §5.7, §6.3, 
 
 `scripts/m8-e2e.ps1` rebuilt the package (`dist\ai-quota-0.1.0\`, still version 0.1.0 until M8 sets 0.2.0). `codex.exe` is 2,338,816 bytes, SHA-256 `230DF70F…5383`, listed in `SHA256SUMS` with `uninstall.cmd`. The store end-to-end tests pass (59), and 14 of the 15 release tests pass, among them the two above.
 
-The one failure is **T25**, and it was there before this change: neither `aq-gui` nor the file named below was changed here.
+The one failure was **T25**, and it was there before this change: neither `aq-gui` nor the file named below had been changed here. Both findings are fixed in a second commit:
 
-- `aq-gui.exe` holds the text `CODEX_ACCESS_TOKEN` followed by other variable names. That is the list of variables the wake child removes (M6b), and the `access_token` rule reads the next name as a value. A false positive. The rule, or the way that list is stored, needs a change before the v0.2 release.
-- `docs/review/evidence/V6a-result.md` line 13 shows the real codex path, and that path contains the Windows user name. A true finding: the path should be masked (`C:\Users\<user>\…`).
+- **False positive:** `aq-gui.exe` holds the text `CODEX_ACCESS_TOKEN` followed by other variable names. That is the list of variables the wake child removes (M6b), and the `access_token` rule read the next name as a value. The rule now counts a value only after `:` or `=`, which is how JSON and query strings write one. `t25_rules_find_key_values_but_not_names_run_together` checks this; it is not ignored, so `check.ps1` runs it.
+- **True finding:** `V6a-result.md` line 13 showed the real codex path, and that path contained the Windows user name. It is now masked as `C:\Users\<user>\…`. The name is still in the git history of the public repository (since commit `500d15b`). Removing it from there would need a history rewrite, and that is the Owner's call.
 
-Both are follow-ups for the v0.2 release (M8), outside D47.
+After the fix, T25 passes on the same package, and the full `scripts/m8-e2e.ps1 -SkipPackage` run exits 0: store 59 of 59, release 15 of 15. `check.ps1` exits 0 with 345 passed, 0 failed, 21 ignored.
 
 Not tried:
 
