@@ -86,7 +86,8 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
 
     Tests: `m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off` and `m6a_d42_admission_lock`.
   - **Window switches (D40), built on fakes (2026-12-25):** "Auto-switch" in the card menu of managed Codex accounts, the "Route `codex` through AI Quota" switch in a new Settings dialog (the same code as `aq shim`), the D56 auto-refresh note, and the shim target accent on its card (D64). See `docs/review/evidence/M6a-D40-window-switches.md`.
-  - Still to do: shim packaging (D47) with the v0.2 release; until then the switch cannot be turned on in an installed build. The opt-in cadence (D46) is built with M6b, see below.
+  - **Shim packaging (D47), built on fakes (2026-12-25):** the package ships the shim as `codex.exe` (installed as `bin\codex.exe`, listed in `SHA256SUMS`); the installer never adds the PATH entry; the new `uninstall.cmd` runs `aq shim disable` before it deletes anything and keeps the data. The shim now reads `capability-overrides.json` (D51). The window's switch is available in an installed build. See `docs/review/evidence/D47-shim-packaging.md`; open questions **Q73–Q75**.
+  - Still to do: the Owner's answers to Q73–Q75; the v0.2 release notes name `bin\uninstall.cmd` (M8). The opt-in cadence (D46) is built with M6b, see below.
 - [ ] **M6b · Wake** — the gates are V3–V5.
   - **Built and tested on fakes (2026-12-25), branch `claude/sharp-haslett-a769ca`:** T34 (all 19 cases), T35, T27 with D7, V3 on fakes and the D46 cadence pass in temporary data roots; `scripts/check.ps1` exits 0 (316 passed). See `docs/review/evidence/M6b-wake-report.md`.
   - **Wake is on in the shipped matrix for codex 0.179.0** (V3 and V4 PASS) **and agy 1.6.4** (V5 PASS), by **D62** (2026-12-25), and off for every other version. Each account still has to opt in, and only managed accounts can (SPEC §4.1, A2): the `Desktop` card and registered folders are never woken.
