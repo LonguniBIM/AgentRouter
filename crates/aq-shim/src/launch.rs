@@ -6,7 +6,10 @@
 //! 2. **Open:** `state.db` read-only within 200 ms; missing, locked, unreadable or of another
 //!    major → pass-through.
 //! 3. **Admission** (shared lock, 2 s): the journal must be absent or `done`.
-//! 4. **Snapshot** in one read-only transaction, then the §4.3 contract ([`aq_core::shim::admit`]).
+//! 4. **Snapshot** in one read-only transaction, then the §4.3 contract ([`aq_core::shim::admit`]),
+//!    with the capability matrix as `capability-overrides.json` leaves it (§6.3, D51): a row can
+//!    only turn `shimWraps` off, and a row the app wrote counts only for the build that wrote it.
+//!    A file that cannot be read means pass-through (D65).
 //! 5. **Config copy** into the generation directory; on failure the existing copy, with none →
 //!    pass-through.
 //! 6. **Spawn** (with `CODEX_HOME` = the generation directory, or unchanged), **then** release
@@ -107,9 +110,27 @@ impl Context {
         }
     }
 
-    fn wraps(&self, version: &str) -> bool {
-        self.matrix.lookup(Cli::Codex, version).shim_wraps
+    /// The matrix with the data root's local overrides applied (§6.3, D51). The file is read once
+    /// per launch. One that is there but cannot be read turns idle and wake off, as it does for
+    /// the app, and also `shimWraps` (D65): it might hold a row that turns the shim off, so the
+    /// launch passes through until the file can be read again.
+    pub fn effective_matrix(&self, root: &DataRoot) -> Matrix {
+        let (mut m, unreadable) = self
+            .matrix
+            .with_override_file(&root.capability_overrides(), BUILD);
+        if unreadable.is_some() {
+            m.close_shim();
+        }
+        m
     }
+}
+
+/// The build that reads the overrides: a row the app wrote counts only for its own build (D51).
+/// All crates of the workspace share one version, so this is the app's build too.
+pub const BUILD: &str = env!("CARGO_PKG_VERSION");
+
+fn wraps(matrix: &Matrix, version: &str) -> bool {
+    matrix.lookup(Cli::Codex, version).shim_wraps
 }
 
 /// The capability matrix built into this program (§6.3).
@@ -202,10 +223,12 @@ pub fn decide_and_spawn<T>(
         }
     };
     hooks.admitted();
+    let matrix = ctx.effective_matrix(&root);
     let plan = match store.shim_snapshot(|| hooks.in_snapshot()) {
         Err(_) => pass(&real, Why::SnapshotFailed),
         Ok(snap) => {
-            match aq_core::shim::admit(&snap, now, binary_id(&real).as_ref(), |v| ctx.wraps(v)) {
+            match aq_core::shim::admit(&snap, now, binary_id(&real).as_ref(), |v| wraps(&matrix, v))
+            {
                 Err(reason) => pass(&real, Why::Contract(reason)),
                 Ok(()) => {
                     // The snapshot's own generation: a re-login committed after the snapshot does not

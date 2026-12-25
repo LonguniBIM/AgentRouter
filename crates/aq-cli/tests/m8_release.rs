@@ -590,14 +590,17 @@ fn secrets_in(text: &str) -> Vec<String> {
         "cookie:",
     ] {
         for (i, _) in lower.match_indices(key) {
-            // A key with a value: `"key": "<8+ chars>"` or `key=<8+ chars>`.
+            // A key with a value: `"key": "<8+ chars>"` or `key=<8+ chars>`. The key must be
+            // followed by `:` or `=`: in a binary, `CODEX_ACCESS_TOKEN` runs straight into the
+            // next string literal, which is not a value (D47 evidence, T25 finding).
             let rest = &text[i + key.len()..text.len().min(i + key.len() + 60)];
-            let v: String = rest
-                .trim_start_matches(['"', ':', '=', ' '])
+            let value = rest.trim_start_matches(['"', ':', '=', ' ']);
+            let separated = rest[..rest.len() - value.len()].contains([':', '=']);
+            let v: String = value
                 .chars()
                 .take_while(|c| !matches!(c, '"' | ' ' | ',' | '}' | '\n' | '\r'))
                 .collect();
-            if v.len() >= 8 && !v.starts_with('<') && !v.starts_with("REDACTED") {
+            if separated && v.len() >= 8 && !v.starts_with('<') && !v.starts_with("REDACTED") {
                 found.push(format!("{key} value"));
             }
         }
@@ -659,6 +662,31 @@ fn secrets_in(text: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// T25's own rules, on text (not ignored: runs in `check.ps1`).
+#[test]
+fn t25_rules_find_key_values_but_not_names_run_together() {
+    for hit in [
+        r#"{"access_token": "abcdefgh1234"}"#,
+        "refresh_token=abcdefgh1234",
+        r#""id_token":"abcdefgh1234""#,
+    ] {
+        assert_eq!(secrets_in(hit).len(), 1, "{hit}");
+    }
+    for miss in [
+        "CODEX_API_KEYCODEX_ACCESS_TOKENGEMINI_API_KEYGOOGLE_API_KEY",
+        r#"{"access_token": "<redacted>"}"#,
+        "access_token=REDACTED_VALUE",
+        "the access_token field",
+        r"C:\Users\<user>\AppData",
+    ] {
+        assert!(secrets_in(miss).is_empty(), "{miss}");
+    }
+    assert_eq!(
+        secrets_in(r"C:\Users\someone\AppData"),
+        vec!["profile path someone".to_string()]
+    );
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -1222,9 +1250,11 @@ fn t48_release_install_cmd_installs_and_runs_again() {
     for f in [
         "aq.exe",
         "aq-gui.exe",
+        "codex.exe",
         "capability-matrix.json",
         "SHA256SUMS",
         "install.cmd",
+        "uninstall.cmd",
     ] {
         assert!(root.versions_dir().join(VERSION).join(f).is_file(), "{f}");
     }
@@ -1277,4 +1307,92 @@ fn t48_release_install_cmd_refuses_a_damaged_package() {
     );
     assert!(!lab.cfg.root.versions_dir().exists());
     assert!(journal(&lab.cfg.root).is_none());
+}
+
+// --- D47: the shim in the package, and the uninstaller ----------------------------------------
+
+/// The package's `uninstall.cmd` (or the installed copy in `bin\`) for `lab`'s data root.
+fn uninstall_cmd(lab: &Lab, script: &Path) -> Out {
+    let o = Command::new("cmd")
+        .arg("/c")
+        .arg(script)
+        .arg("-DataRoot")
+        .arg(lab.cfg.root.path())
+        .args(["-NoShortcut", "-Yes"])
+        .envs(lab.env())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    Out {
+        code: o.status.code().unwrap(),
+        stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
+    }
+}
+
+/// T36 on the release package (D47): the package lists `codex.exe` in SHA256SUMS; the installer
+/// puts it in `bin\` and does not touch the User PATH; the installed `codex.exe` is the shim; the
+/// uninstaller runs `aq shim disable` first and removes `bin\` and `versions\`, keeping the data.
+///
+/// The release `aq.exe` writes the real User PATH, so the shim is never enabled here: the data root
+/// is a temporary folder that is not in the User PATH, and `aq shim disable` finds nothing to
+/// remove. The real User PATH is only read, before and after, and compared (never printed). The
+/// enable-then-uninstall round trip runs on a debug build in `d47_install_uninstall.rs`.
+#[test]
+#[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
+fn t36_release_package_ships_the_shim_and_uninstall_keeps_the_user_path() {
+    use aq_shim::path_entry::{PathStore, Registry};
+    let sums = std::fs::read_to_string(release_dir().join("SHA256SUMS")).unwrap();
+    for f in ["codex.exe", "uninstall.cmd"] {
+        assert!(sums.lines().any(|l| l.ends_with(&format!("  {f}"))), "{f}");
+    }
+    let before = Registry::user_path().read().unwrap();
+
+    let lab = Lab::new();
+    let root = lab.cfg.root.clone();
+    let o = install_cmd(&lab, &release_dir());
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert!(root.bin_dir().join("codex.exe").is_file());
+    assert!(
+        Registry::user_path().read().unwrap() == before,
+        "install changed the User PATH"
+    );
+
+    // The installed codex.exe is the shim: with no real codex stored it says so and exits 127.
+    let shim = Command::new(root.bin_dir().join("codex.exe"))
+        .arg("--version")
+        .envs(lab.env())
+        .output()
+        .unwrap();
+    assert_eq!(shim.status.code(), Some(127));
+    assert!(shim.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&shim.stderr).starts_with("aq: "));
+
+    // The window's switch (D40) is available: the shim is present in bin\.
+    let st = run(
+        &root.bin_dir().join("aq.exe"),
+        &lab,
+        &["shim", "status"],
+        None,
+    );
+    assert_eq!(st.code, 0, "{}", st.stderr);
+    assert!(st.stdout.contains("shim present: yes"), "{}", st.stdout);
+    assert!(st.stdout.contains("first in PATH: no"), "{}", st.stdout);
+
+    let u = uninstall_cmd(&lab, &root.bin_dir().join("uninstall.cmd"));
+    assert_eq!(u.code, 0, "{} {}", u.stdout, u.stderr);
+    assert!(
+        u.stdout
+            .contains("The shim was not in the User PATH; nothing changed."),
+        "{}",
+        u.stdout
+    );
+    assert!(u.stdout.contains("Uninstalled: AI Quota."), "{}", u.stdout);
+    assert!(!root.bin_dir().exists());
+    assert!(!root.versions_dir().exists());
+    assert!(root.state_db().is_file(), "the data is kept");
+    assert!(
+        Registry::user_path().read().unwrap() == before,
+        "uninstall changed the User PATH"
+    );
 }

@@ -1,7 +1,12 @@
-# Release package (PLAN 5.5 §7, M8): builds aq.exe and aq-gui.exe in the release profile and
-# assembles dist\ai-quota-<version>\ with the capability matrix, the release notes, the installer
-# (install.cmd, install.ps1), VERSION and SHA256SUMS,
+# Release package (PLAN 5.10 §7, M8): builds aq.exe, aq-gui.exe and the shim in the release
+# profile and assembles dist\ai-quota-<version>\ with the capability matrix, the release notes,
+# the installer (install.cmd, uninstall.cmd, install.ps1), VERSION and SHA256SUMS,
 # plus a zip of that folder. Publishes nothing, tags nothing.
+#
+# The shim (crate aq-shim, built as aq-shim.exe so a test build never shadows `codex`) is shipped
+# as codex.exe at the top of the package. The installer copies the package to versions\<v>\ and
+# bin\ is a junction to the active version (SPEC 6.7), so it lands as <root>\bin\codex.exe (D47).
+# Nothing here or in the installer adds it to PATH: the user turns the shim on.
 #
 # The build uses its own target folder (target\package), so a running window from target\ does
 # not lock it, and test builds never change these binaries (a test build of aq-gui carries an
@@ -27,7 +32,7 @@ $remap = @(
 $env:CARGO_TARGET_DIR = $target
 $env:RUSTFLAGS = $remap
 try {
-    cargo build --release --locked -p aq-cli -p aq-gui
+    cargo build --release --locked -p aq-cli -p aq-gui -p aq-shim
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
     if ($WithDriver) {
         cargo build --release --locked -p aq-e2e-driver
@@ -44,10 +49,12 @@ if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item (Join-Path $target 'release\aq.exe') $out
 Copy-Item (Join-Path $target 'release\aq-gui.exe') $out
+Copy-Item (Join-Path $target 'release\aq-shim.exe') (Join-Path $out 'codex.exe')
 Copy-Item (Join-Path $repo 'crates\aq-providers\data\capability-matrix.json') $out
 Copy-Item (Join-Path $repo 'docs\release\RELEASE-NOTES-0.1.md') (Join-Path $out 'RELEASE-NOTES.md')
 Copy-Item (Join-Path $repo 'scripts\install\install.ps1') $out
 Copy-Item (Join-Path $repo 'scripts\install\install.cmd') $out
+Copy-Item (Join-Path $repo 'scripts\install\uninstall.cmd') $out
 Set-Content -Path (Join-Path $out 'VERSION') -Value $version -Encoding ascii -NoNewline
 
 $sums = Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
