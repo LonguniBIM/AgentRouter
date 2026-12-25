@@ -1,4 +1,4 @@
-# V5 · Antigravity wake (agy 1.6.4): completed run PASS, killed run and signal open
+# V5 · Antigravity wake (agy 1.6.4): completed run PASS, killed run open
 
 ## The completed run (2026-12-25, 14:11 UTC+7)
 
@@ -17,7 +17,9 @@ After the Owner approved the idle rule (D60, amendment A9), exactly one request 
 
 **Q70 (for the Owner).** The completion signal needs a recorded message format, and this reply has no fixed beginning. **Recommend:** record exit code 0 plus any non-empty message (`finalMessagePrefix: ""`) for agy 1.6.4. `done` still needs the reads to show a started window, so a wrong message alone cannot count as success. The remaining risk: an error printed as text with exit code 0 would be `ineffective` and turn wake off for the version. Alternative: change the request to `--output-format json` and check its status field, which needs an amendment and one more real request.
 
-**Still open for a V5 PASS:** Q70, and the killed run on a second idle profile.
+**Answered (2026-12-25): accepted as recommended, D61.** To record in the matrix row of agy 1.6.4 after a V5 PASS: `wakeCompletionSignal: { "exitCode": 0, "finalMessagePrefix": "" }`, `wakeModel: "gemini-4-neon-low"`.
+
+**Still open for a V5 PASS:** the killed run on a second idle profile.
 
 ## The first attempt, and the idle rule
 

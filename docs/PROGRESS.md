@@ -91,8 +91,8 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - **Wake is off for every version in the shipped matrix**, and stays off until V4 and V5 pass and a completion signal and wake model are recorded.
   - **V3 PASS on real accounts (2026-12-25):** 4 of 4 idle windows recognized, 0 of 3 active windows called idle (`docs/review/evidence/V3-result.md`).
   - **V4 PASS (2026-12-25, codex 0.179.0, `gpt-6.2-sol`):** `docs/review/evidence/V4-result.md`. The matrix is not changed yet.
-  - **V5 half done (2026-12-25, agy 1.6.4, `gemini-4-neon-low`):** the completed run passes; the killed run and the completion signal (**Q70**) are open, see `docs/review/evidence/V5-status.md`. The first attempt sent nothing, because the idle rule did not fit what agy reports; **Q69** became **D60**, amendment **A9** (SPEC/PLAN 5.10), **approved on 2026-12-25**.
-  - **Open, needs the Owner:** Q70 and the killed run of V5; and turning on Codex wake in the matrix.
+  - **V5 half done (2026-12-25, agy 1.6.4, `gemini-4-neon-low`):** the completed run passes; the completion signal is decided (**Q70** → **D61**); the killed run is open, see `docs/review/evidence/V5-status.md`. The first attempt sent nothing, because the idle rule did not fit what agy reports; **Q69** became **D60**, amendment **A9** (SPEC/PLAN 5.10), **approved on 2026-12-25**.
+  - **Open, needs the Owner:** the killed run of V5; and turning on Codex wake in the matrix.
   - The Owner answered Q58–Q68 as **D49–D59** on 2026-12-25 (`docs/review/evidence/M6b-owner-decisions.md`), all as proposed. Amendment **A8** carries them into SPEC/PLAN 5.9 (`docs/review/AMD-20261225-18-A8-M6b-Decisions.md`); the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-18-A8-Approval.md`), so SPEC/PLAN 5.9 became authoritative (since replaced by 5.10, A9).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
