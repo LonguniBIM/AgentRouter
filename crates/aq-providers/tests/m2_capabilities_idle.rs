@@ -28,6 +28,11 @@ fn m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off() {
     );
     let a = m.lookup(Cli::Agy, "1.6.2");
     assert!(a.supported && !a.idle && !a.wake, "agy 1.6.2");
+    let a = m.lookup(Cli::Agy, "1.6.3");
+    assert!(a.supported && !a.idle && !a.wake, "agy 1.6.3");
+    // V5 passed (D62).
+    let a = m.lookup(Cli::Agy, "1.6.4");
+    assert!(a.supported && a.idle && a.wake && !a.reset, "agy 1.6.4");
     // agy 1.6.1 was dropped from the matrix (V1 FAIL path, Owner decision 2026-12-23): it is an
     // unknown version now, read-only with the banner.
     assert_eq!(m.lookup(Cli::Agy, "1.6.1"), Capabilities::UNKNOWN);

@@ -725,7 +725,7 @@ fn t34_19_no_wake_without_a_signal() {
     assert_eq!(sends(&c).len() + sends(&g).len(), 0);
 }
 
-/// The versions whose own gate passed on the real CLI: V4 (codex 0.179.0), D62.
+/// The versions whose own gate passed on the real CLI: V4 (codex 0.179.0) and V5 (agy 1.6.4), D62.
 #[test]
 fn t34_19_the_shipped_matrix_wakes_only_versions_that_passed_their_gate() {
     let m = Matrix::builtin();
@@ -735,7 +735,13 @@ fn t34_19_the_shipped_matrix_wakes_only_versions_that_passed_their_gate() {
         .filter(|e| m.lookup(e.cli, &e.version).wake)
         .map(|e| (e.cli, e.version.as_str(), e.wake_model.as_deref()))
         .collect();
-    assert_eq!(on, [(Cli::Codex, "0.179.0", Some("gpt-6.2-sol"))]);
+    assert_eq!(
+        on,
+        [
+            (Cli::Codex, "0.179.0", Some("gpt-6.2-sol")),
+            (Cli::Agy, "1.6.4", Some("gemini-4-neon-low")),
+        ]
+    );
     for e in &m.entries {
         let wakes = m.lookup(e.cli, &e.version).wake;
         assert_eq!((e.wake, e.signal().is_some()), (wakes, wakes));
@@ -755,6 +761,28 @@ fn t34_19_the_shipped_matrix_wakes_only_versions_that_passed_their_gate() {
     assert_eq!((s.len(), sends(&g).len()), (1, 0));
     let args = s[0]["args"].as_array().unwrap();
     assert!(args.windows(2).any(|w| w == ["--model", "gpt-6.2-sol"]));
+}
+
+/// agy 1.6.4 as V5 found it: a moving reset time, and a reply in free text (D60, D61).
+#[test]
+fn t34_19_the_shipped_matrix_wakes_agy_1_6_4_for_gemini_only() {
+    let mut r = Rig::new();
+    r.lab.cfg.matrix = Arc::new(Matrix::builtin());
+    r.lab.agy_version("1.6.4");
+    let mut idle = agy_moving("$wakeIso+18000");
+    idle["wake"]["message"] = json!("Ready to plan. What task would you like me to research?");
+    let home = r.agy(&idle);
+    r.session();
+    assert_eq!(r.rows(), ["done"]);
+    assert_eq!(r.gate(AG, GEMINI).state, "blocked");
+    assert_eq!(state(&r.gate(AG, CLAUDE)), ("open", None));
+    let s = sends(&home);
+    assert_eq!(s.len(), 1);
+    let args = s[0]["args"].as_array().unwrap();
+    assert!(
+        args.windows(2)
+            .any(|w| w == ["--model", "gemini-4-neon-low"])
+    );
 }
 
 #[test]

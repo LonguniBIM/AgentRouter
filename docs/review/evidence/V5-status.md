@@ -1,4 +1,15 @@
-# V5 · Antigravity wake (agy 1.6.4): completed run PASS, killed run open
+# V5 · Antigravity wake (agy 1.6.4): PASS
+
+Both runs pass on 2026-12-25, so agy 1.6.4 is on in the matrix (D62). They ran on the same profile in different windows; the plan asked for a second profile, but none was idle.
+
+## The killed run (2026-12-25, 20:30 UTC+7)
+
+The Owner allowed one request on this profile at 20:28, after a read-only check of several profiles found it idle. The gate tool confirmed idle again by two reads right before the send. Exactly one request was sent (`gemini-4-neon-low`), and its process was ended after 1.07 s.
+
+- `killed: true`, outcome `Unknown`, as the plan requires. Classified after 35.2 s; same login before and after.
+- Right after it the Gemini bucket was still full and its reset time still moved: no window had started. `Claude and GPT models` was untouched (100%, no reset time).
+- No `agy` process was left (process list sampled every 0.4 s during the run and read again after it).
+- **The chained window went away by itself.** At 19:16 this bucket was `Active` with the fixed reset time 17:11:39 UTC. At 13:24:46 UTC (20:24) it was full with a reset time 5 h ahead that moved, and two reads at 20:28 said idle. So a full bucket with a fixed reset time can become idle again before that time. The two-read rule was right in each state, because it reads the present state only.
 
 ## The completed run (2026-12-25, 14:11 UTC+7)
 
@@ -19,7 +30,7 @@ After the Owner approved the idle rule (D60, amendment A9), exactly one request 
 
 **Answered (2026-12-25): accepted as recommended, D61.** To record in the matrix row of agy 1.6.4 after a V5 PASS: `wakeCompletionSignal: { "exitCode": 0, "finalMessagePrefix": "" }`, `wakeModel: "gemini-4-neon-low"`.
 
-**Still open for a V5 PASS:** the killed run on a second idle profile. The Owner allowed the use of a second registered profile.
+**The killed run** was first planned on a second idle profile. The Owner allowed the use of a second registered profile.
 
 **The try at 15:41 (UTC+7) on 2026-12-25 sent nothing: the second profile was not idle.** Its window ended at 08:37:27 UTC. At 08:39:06 and again at 08:42 its Gemini bucket showed fraction 1 and the reset time 13:37:27 UTC, which stood still, so the two-read rule said `Active`. The new window starts exactly where the old one ended. Whether a request at that moment started it, or the provider chains windows after heavy use, was not known then; see the next try. The first gate check at 15:41 ended in a read timeout; the reads after it worked.
 
