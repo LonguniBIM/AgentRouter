@@ -85,7 +85,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - the writer creates `admission.lock` when it opens (D42).
 
     Tests: `m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off` and `m6a_d42_admission_lock`.
-  - **Window switches (D40), built on fakes (2026-12-25):** "Auto-switch" in the card menu of managed Codex accounts, the "Route `codex` through AI Quota" switch in a new Settings dialog (the same code as `aq shim`), and the D56 auto-refresh note. See `docs/review/evidence/M6a-D40-window-switches.md`.
+  - **Window switches (D40), built on fakes (2026-12-25):** "Auto-switch" in the card menu of managed Codex accounts, the "Route `codex` through AI Quota" switch in a new Settings dialog (the same code as `aq shim`), the D56 auto-refresh note, and the shim target accent on its card (D64). See `docs/review/evidence/M6a-D40-window-switches.md`.
   - Still to do: shim packaging (D47) with the v0.2 release; until then the switch cannot be turned on in an installed build. The opt-in cadence (D46) is built with M6b, see below.
 - [ ] **M6b · Wake** — the gates are V3–V5.
   - **Built and tested on fakes (2026-12-25), branch `claude/sharp-haslett-a769ca`:** T34 (all 19 cases), T35, T27 with D7, V3 on fakes and the D46 cadence pass in temporary data roots; `scripts/check.ps1` exits 0 (316 passed). See `docs/review/evidence/M6b-wake-report.md`.

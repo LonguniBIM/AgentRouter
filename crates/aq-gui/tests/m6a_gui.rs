@@ -5,6 +5,7 @@ mod common;
 
 use aq_app::engine::{Cmd, ShimView, Snapshot};
 use aq_app::testkit::wait_for;
+use aq_core::routing::ShimTarget;
 use aq_shim::path_entry::{Memory, PathStore};
 use aq_shim::setup::Status;
 use common::*;
@@ -166,6 +167,89 @@ fn m6a_d40_settings_without_the_shim_or_behind_another_entry() {
     assert_eq!(b.sent(), ["ShimRoute(false)"]);
 }
 
+fn targets(s: &mut Snapshot, id: &str, valid_for: i64) {
+    let now = aq_store::now_epoch();
+    Arc::make_mut(&mut s.model).shim_target = Some(ShimTarget {
+        account_ref: id.into(),
+        stable_identity: "x".into(),
+        generation: 1,
+        catalog_revision: 1,
+        last_switched_at: now,
+        renewed_at: now,
+        valid_until: now + valid_for,
+        reason: "test".into(),
+    });
+}
+
+/// §2: the shim target has its own accent, apart from the other badges, while its row is valid.
+#[test]
+fn m6a_q72_the_target_card_is_marked_until_its_row_lapses() {
+    for (valid_for, marked) in [(1800, true), (-1, false)] {
+        let (h, _b) = fixture_with(normal(), 1.0, |s| targets(s, ID, valid_for));
+        let on: Vec<&str> = h
+            .state()
+            .probe
+            .iter()
+            .filter(|p| p.1 == "AUTO TARGET")
+            .map(|p| p.0.as_str())
+            .collect();
+        assert_eq!(on, if marked { vec![ID] } else { vec![] });
+        assert_eq!(
+            h.query_by_label_contains("auto-switch target").is_some(),
+            marked
+        );
+    }
+}
+
+/// All three badges on one card, at the narrowest width and the largest scale.
+#[test]
+fn m6a_q72_three_badges_fit_the_narrowest_card() {
+    let (mut h, _b) = fixture_with(vec2(650.0, 824.0), 1.5, |_| {});
+    let id = h
+        .state()
+        .board()
+        .unwrap()
+        .cards
+        .iter()
+        .find(|c| c.recommended)
+        .unwrap()
+        .id
+        .clone();
+    drop(h);
+    let (lab, snap) = dashboard();
+    let b = Fixed::new(snap.clone());
+    b.edit(|s| {
+        targets(s, &id, 1800);
+        // The default login is the same person: PRIMARY APP.
+        let m = Arc::make_mut(&mut s.model);
+        let identity = m
+            .units
+            .iter()
+            .find(|u| u.unit == id)
+            .and_then(|u| u.identity.clone());
+        let d = m.units.iter_mut().find(|u| u.account.is_none()).unwrap();
+        d.identity = identity;
+        d.identity_verified = true;
+    });
+    h = window(lab.cfg.clone(), Box::new(b), vec2(650.0, 824.0), 1.5);
+    let card = card_rect(&h, &id).unwrap().expand(9.0);
+    let badges: Vec<_> = h
+        .state()
+        .probe
+        .iter()
+        .filter(|p| {
+            p.0 == id && ["RECOMMENDED", "PRIMARY APP", "AUTO TARGET"].contains(&p.1.as_str())
+        })
+        .map(|p| p.2)
+        .collect();
+    assert_eq!(badges.len(), 3);
+    for (i, a) in badges.iter().enumerate() {
+        assert!(card.contains_rect(*a), "{a:?} leaves {card:?}");
+        assert!(badges[i + 1..].iter().all(|b| !a.intersects(*b)));
+    }
+    shot(&mut h, "m6a-target-badges-650");
+}
+
 /// The window on the real engine and the fakes, clicked through: the account opts in in the
 /// store, and the User PATH (in memory) gains and loses the entry.
 #[test]
@@ -197,6 +281,13 @@ fn m6a_d40_both_switches_end_to_end_on_fakes() {
     menu(&mut h, "acc2");
     h.get_by_label("Auto-switch").click();
     wait_app(&mut h, "opted in", 30, |h| opted(h));
+    // The writer picks it as the target and the card says so.
+    wait_app(&mut h, "marked", 30, |h| {
+        h.state()
+            .probe
+            .iter()
+            .any(|p| p.0 == ID && p.1 == "AUTO TARGET")
+    });
 
     h.get_by_label("Settings…").click();
     wait_app(&mut h, "settings", 30, |h| {

@@ -167,6 +167,8 @@ pub struct Card {
     pub focus: usize,
     /// The auto-switch opt-in; offered for managed Codex accounts only (§4.1).
     pub auto_switch: bool,
+    /// The account the shim would launch `codex` with now (§2: its own accent).
+    pub shim_target: bool,
 }
 
 impl Card {
@@ -435,6 +437,10 @@ fn cards(
             sections: vec![section],
             focus: 0,
             auto_switch: u.opted_in_auto_switch,
+            shim_target: model
+                .shim_target
+                .as_ref()
+                .is_some_and(|t| t.account_ref == u.unit && now < t.valid_until),
         });
     }
     for c in &mut out {

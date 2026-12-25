@@ -30,9 +30,21 @@ Date: 2026-12-25. Base: `main` at `0608208`. SPEC/PLAN 5.10 (§2 card menu, §6.
 
 Not tried: the release build, and the real User PATH from the window (the code behind it passed V6a through `aq shim`).
 
-## Questions for the Owner
+## Owner decisions
 
-- **Q71.** Is the "Settings…" button on the tab row, with a dialog that holds only this switch, the right place? **Recommend:** yes; later settings join the same dialog.
-- **Q72.** SPEC §2 asks for a separate card accent for the shim target (v0.2). It is not built and no decision covers it. **Recommend:** build it before the v0.2 release, so the user can see which account `codex` will use.
+The Owner answered Q71 and Q72 on 2026-12-25, in Vietnamese: keep the Settings position, and do Q72.
 
-No amendment is needed: D40 and D56 already cover the behaviour.
+| Id | Question | Decision | State |
+|---|---|---|---|
+| **D63** | Q71: where the switch lives | The "Settings…" button on the tab row stays; later settings join the same dialog. | In code |
+| **D64** | Q72: the card accent of the shim target (SPEC §2) | Built now, before the v0.2 release. | In code |
+
+No amendment is needed: D40, D56 and SPEC §2 already cover the behaviour.
+
+## Shim target accent (D64)
+
+- The card of the account in `shim_target` gets a violet border and an "AUTO TARGET" badge, only while the row is valid (`now < validUntil`). A lapsed or cleared row marks nothing.
+- A `PRIMARY APP` card keeps its cyan border; the badge then carries the target.
+- The mark follows the row, not the PATH switch, because `aq run codex` uses the same row.
+- Tests: `m6a_q72_*` and the end-to-end test in `aq-gui/tests/m6a_gui.rs`; T06b accepts the new badge. All three badges fit a card at 650 px and 150%: [screenshot](D40-screens/target-badges-650.png). The real-window run shows it in [on](D40-screens/real-d40-3-on.png).
+- `scripts/check.ps1` exits 0 (332 passed, 0 failed, 20 ignored).

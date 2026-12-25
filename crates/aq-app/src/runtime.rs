@@ -309,6 +309,10 @@ impl Runtime {
         } else {
             None
         };
+        // The row just written, so the window marks the card without waiting for a reload.
+        if let Some(r) = &r {
+            self.model.shim_target = r.target.clone();
+        }
         self.recadence();
         Ok(r)
     }
