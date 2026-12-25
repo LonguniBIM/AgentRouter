@@ -9,7 +9,7 @@ use crate::runtime::{Runtime, now_epoch};
 use aq_core::freshness::AttemptStatus;
 use aq_core::model::{Epoch, Provider};
 use aq_providers::Cancel;
-use aq_providers::capabilities::Cli;
+use aq_providers::capabilities::{Cli, Matrix};
 use aq_providers::codex::LoginError;
 use aq_store::activation::{self, BlockedMode, Quiesce};
 use aq_store::hooks::NoHooks;
@@ -27,6 +27,8 @@ use tokio::sync::mpsc;
 
 /// How often a read-only window looks again whether it may become the writer.
 const RETRY: Duration = Duration::from_millis(500);
+/// With cadences of their own, the units are looked at again at least this often.
+const MAX_WAIT_SECS: i64 = 60;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
@@ -79,6 +81,8 @@ pub struct Snapshot {
     pub settings: Settings,
     pub in_flight: BTreeSet<String>,
     pub versions: HashMap<Provider, String>,
+    /// The capabilities in use: the shipped matrix with the local overrides (§6.3).
+    pub matrix: Arc<Matrix>,
     /// Unix seconds of the next automatic refresh; `None` = off or paused.
     pub next_refresh: Option<Epoch>,
     pub flow: Flow,
@@ -98,6 +102,11 @@ impl Snapshot {
         self.versions
             .get(&Provider::Antigravity)
             .is_some_and(|v| cfg.matrix.isolation_verified(v))
+    }
+
+    /// Whether the card of `p` offers Wake: the installed version starts windows (§5.6 W6).
+    pub fn wake_offered(&self, p: Provider) -> bool {
+        crate::wake::offered(&self.matrix, p, self.versions.get(&p).map(String::as_str))
     }
 
     pub fn unsupported(&self, cfg: &Config, p: Provider) -> Option<&str> {
@@ -124,6 +133,11 @@ pub enum Cmd {
     SetHidden(String, bool),
     /// The auto-switch opt-in of a managed Codex account (§4.1, §4.3).
     SetAutoSwitch(String, bool),
+    /// The wake opt-in of a managed account (§5.6). For a suspended unit it does not lift the
+    /// suspension: that is `ReenableWake`.
+    SetWake(String, bool),
+    /// The answer of the dialog that turns a suspended wake on again (§5.6 W8).
+    ReenableWake(String, bool),
     /// A dialog that pauses scheduling opened or closed (§6.2).
     Pause(bool),
     Register(Provider, PathBuf),
@@ -162,6 +176,7 @@ impl Engine {
             settings: Settings::default(),
             in_flight: BTreeSet::new(),
             versions: HashMap::new(),
+            matrix: cfg.matrix.clone(),
             next_refresh: None,
             flow: Flow::Idle,
             flow_link: None,
@@ -542,6 +557,7 @@ impl Worker {
         self.snap.model = Arc::new(rt.model.clone());
         self.snap.in_flight = rt.in_flight();
         self.snap.versions = rt.versions.clone();
+        self.snap.matrix = rt.cfg.matrix.clone();
         self.snap.settings = rt.settings.clone();
         self.post();
     }
@@ -563,7 +579,10 @@ impl Worker {
         let mut rt = Runtime::new(self.cfg.clone(), store, settings)?;
         // The GUI coordinator is the routing writer (§4.3).
         rt.routing = true;
-        let r = rt.route(now_epoch());
+        let r = rt.route(rt.now());
+        self.note(r);
+        // §5.6 W6 step 1: this is the application start; the first reads follow.
+        let r = rt.wake_begin();
         self.note(r);
         self.snap.mode = Mode::Normal;
         // T29: the published state is on screen before the first read ends.
@@ -584,10 +603,21 @@ impl Worker {
             let interval = Duration::from_secs(rt.interval() as u64);
             let running = matches!(self.snap.flow, Flow::Running(..));
             let on = rt.settings.auto_refresh && !paused && !running;
+            rt.set_paused(paused || running);
             // While paused the countdown stops; on resume an overdue refresh runs at once.
-            let due = last + interval;
+            let mut due = last + interval;
+            // §6.2 (D46): with an auto-switch opt-in every unit has its own cadence.
+            let cadenced = rt.cadenced();
+            if cadenced {
+                let wait = rt.next_due().map_or(MAX_WAIT_SECS, |d| d - rt.now());
+                due = Instant::now() + Duration::from_secs(wait.clamp(0, MAX_WAIT_SECS) as u64);
+            }
             self.snap.next_refresh = on.then(|| {
-                now_epoch()
+                if cadenced {
+                    let now = rt.now();
+                    return rt.next_due().unwrap_or(now + MAX_WAIT_SECS).max(now);
+                }
+                rt.now()
                     + due
                         .saturating_duration_since(Instant::now())
                         .as_secs_f64()
@@ -595,18 +625,20 @@ impl Worker {
             });
             self.sync(&rt);
             tokio::select! {
-                           f = rt.next_finished() => {
-                               if let Some(f) = f {
-                                   let r = rt.apply(f);
-                                   self.note(r);
-                               }
+                           e = rt.next_event() => {
+                               let r = rt.handle(e);
+                               self.note(r);
                            }
                            () = tokio::time::sleep_until(due.into()), if on => {
                                last = Instant::now();
-                               rt.refresh_all(None);
+                               if cadenced {
+                                   rt.refresh_due();
+                               } else {
+                                   rt.refresh_all(None);
+                               }
                            }
                            _ = redecide.tick() => {
-                               let r = rt.route(now_epoch());
+                               let r = rt.route(rt.now());
                                self.note(r);
                            }
                            Some(m) = flow_rx.recv() => {
@@ -706,6 +738,14 @@ impl Worker {
                                }
                                Some(Cmd::SetAutoSwitch(id, on)) => {
                                    let r = rt.set_auto_switch(&id, on);
+                                   self.note(r);
+                               }
+                               Some(Cmd::SetWake(id, on)) => {
+                                   let r = rt.set_wake(&id, on);
+                                   self.note(r);
+                               }
+                               Some(Cmd::ReenableWake(id, yes)) => {
+                                   let r = rt.reenable_wake(&id, yes);
                                    self.note(r);
                                }
                                Some(Cmd::Pause(p)) => {

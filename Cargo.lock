@@ -290,6 +290,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aq-wake-gate"
+version = "0.1.0"
+dependencies = [
+ "aq-app",
+ "aq-core",
+ "aq-providers",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "arboard"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

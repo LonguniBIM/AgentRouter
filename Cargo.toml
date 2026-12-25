@@ -12,6 +12,7 @@ members = [
     "tools/fake-agy",
     "tools/aq-capture",
     "tools/aq-e2e-driver",
+    "tools/aq-wake-gate",
 ]
 
 [workspace.package]

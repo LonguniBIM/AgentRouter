@@ -10,10 +10,13 @@
 //! - [`inventory`] — Register existing profile and Add account (§5.2, §5.3).
 //! - [`accounts`] — Antigravity Add with the isolation protocol, and Re-login with generations
 //!   (§5.3, §5.4, §5.9).
+//! - [`wake`] — the wake flow, from the start of the application to the outcome (§5.6).
+//! - [`clock`] — wall, boot and tick, local hour; replaced as one in tests.
 //! - [`routing`] — the routing writer: the `shim_target` row the shim reads (§4.3).
 
 pub mod accounts;
 pub mod board;
+pub mod clock;
 pub mod config;
 pub mod docs;
 pub mod engine;
@@ -23,5 +26,6 @@ pub mod routing;
 pub mod runtime;
 #[cfg(feature = "testkit")]
 pub mod testkit;
+pub mod wake;
 
 pub use config::Config;

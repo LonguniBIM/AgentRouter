@@ -300,6 +300,7 @@ impl App {
                 && self.snap.flow == Flow::Idle
                 && c.kind == aq_core::model::ProfileKind::Managed
                 && (c.provider == Provider::Codex || self.snap.agy_isolated(&self.cfg)),
+            wake: writable && self.snap.wake_offered(c.provider),
         }
     }
 
@@ -337,6 +338,23 @@ impl App {
                         id: id.to_string(),
                         label,
                     };
+                }
+            }
+            Action::Wake(on) => {
+                let paused = self.snap.model.units.iter().find_map(|u| {
+                    let g = u.wake_gate.as_ref().filter(|_| u.unit == id)?;
+                    aq_app::wake::paused_reason(g)
+                });
+                match (paused.filter(|_| on), self.account_label(id)) {
+                    (Some(reason), Some(label)) => {
+                        self.dialog = Dialog::ResumeWake {
+                            id: id.to_string(),
+                            label,
+                            reason,
+                            first: true,
+                        };
+                    }
+                    _ => self.backend.send(Cmd::SetWake(id.to_string(), on)),
                 }
             }
             Action::Hide => {

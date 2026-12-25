@@ -723,7 +723,8 @@ fn t47_promoted_generations_are_never_deleted() {
 /// none of them can reach a promoted generation:
 /// - `Store::discard_generation` (refuses a promoted or active generation),
 /// - `Pending::discard` (a new `g1` whose id is not in the catalog),
-/// - the activation's `bin\` junction and recovery's own work folder.
+/// - the activation's `bin\` junction and recovery's own work folder,
+/// - `Scratch` of the wake request: the new folder it created itself under the temp directory.
 #[test]
 fn t47_no_other_code_path_deletes_folders() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -753,6 +754,7 @@ fn t47_no_other_code_path_deletes_folders() {
     }
     let want: BTreeMap<String, usize> = [
         ("crates/aq-app/src/inventory.rs", 2),
+        ("crates/aq-providers/src/wake.rs", 1),
         ("crates/aq-store/src/fsutil.rs", 2),
         ("crates/aq-store/src/junction.rs", 3),
         ("crates/aq-store/src/recovery.rs", 1),

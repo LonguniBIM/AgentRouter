@@ -8,14 +8,15 @@
       "version": "0.179.0",
       "read": true,
       "readVerified": true,
-      "idle": false,
-      "wake": false,
+      "idle": true,
+      "wake": true,
       "shimWraps": true,
       "reset": false,
       "resetReplaySupported": false,
-      "wakeCompletionSignal": null,
+      "wakeCompletionSignal": { "exitCode": 0, "finalMessagePrefix": "OK" },
+      "wakeModel": "gpt-6.2-sol",
       "gates": { "read": "V1", "idle": "V3", "wake": "V4", "shimWraps": "V6a/V6b", "reset": "V7 + OD-1" },
-      "evidence": "C01 schema SHA-256 9d6e1292…3a67c; V1 fixtures tests/fixtures/protocol/codex/0.179.0; shimWraps: V6a and V6b PASS (docs/review/evidence/V6a-result.md, M6a-shim-report.md), D45 (SPEC 5.8, A7)"
+      "evidence": "C01 schema SHA-256 9d6e1292…3a67c; V1 fixtures tests/fixtures/protocol/codex/0.179.0; shimWraps: V6a and V6b PASS (docs/review/evidence/V6a-result.md, M6a-shim-report.md), D45 (SPEC 5.8, A7); idle: V3 PASS, wake: V4 PASS (docs/review/evidence/V3-result.md, V4-result.md), D62"
     },
     {
       "cli": "codex",
@@ -70,15 +71,16 @@
       "version": "1.6.4",
       "read": true,
       "readVerified": true,
-      "idle": false,
-      "wake": false,
+      "idle": true,
+      "wake": true,
       "shimWraps": false,
       "reset": false,
       "resetReplaySupported": false,
       "loginIsolation": "verified",
-      "wakeCompletionSignal": null,
+      "wakeCompletionSignal": { "exitCode": 0, "finalMessagePrefix": "" },
+      "wakeModel": "gemini-4-neon-low",
       "gates": { "read": "V1", "idle": "V5", "wake": "V5 (Gemini only)", "loginIsolation": "V10" },
-      "evidence": "V10 PASS (docs/review/evidence/V10-result-agy-1.6.4.md); V1 fixtures tests/fixtures/protocol/agy/1.6.4"
+      "evidence": "V10 PASS (docs/review/evidence/V10-result-agy-1.6.4.md); V1 fixtures tests/fixtures/protocol/agy/1.6.4; idle and wake: V5 PASS (docs/review/evidence/V5-status.md), D60, D61, D62"
     }
   ]
 }

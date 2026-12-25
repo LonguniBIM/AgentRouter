@@ -322,7 +322,11 @@ fn m2_agy_faults_and_shapes() {
         g.windows.five_hour.resets_at, None,
         "idle bucket: reset unknown"
     );
-    assert_eq!(g.five_hour_raw, Some((1.0, false)));
+    let raw = g.five_hour_raw.unwrap();
+    assert_eq!(
+        (raw.remaining_fraction, raw.has_reset_time, raw.disabled),
+        (1.0, false, false)
+    );
     assert_eq!(g.windows.unrecognised.len(), 1);
     assert_eq!(g.windows.unrecognised[0].1.state, FieldState::Unrecognised);
     let d = o.group("Dup").unwrap();

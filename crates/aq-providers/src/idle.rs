@@ -64,6 +64,8 @@ pub struct AgyIdleProbe {
     pub verdict: IdleVerdict,
     pub first: AgyRead,
     pub second: AgyRead,
+    pub first_at: i64,
+    pub second_at: i64,
 }
 
 pub async fn agy_two_read(
@@ -75,19 +77,21 @@ pub async fn agy_two_read(
     cancel: &Cancel,
 ) -> Result<AgyIdleProbe, ReadError> {
     let first = reader.read(target, cancel).await?;
+    let first_at = now_epoch();
     tokio::select! {
         () = tokio::time::sleep(gap) => {}
         () = cancel.cancelled() => return Err(ReadError::Cancelled),
     }
     let second = reader.read(target, cancel).await?;
+    let second_at = now_epoch();
     let comparable =
         first.binary_id == second.binary_id && first.observation.key() == second.observation.key();
-    let read = |r: &AgyRead| {
+    let read = |r: &AgyRead, at| {
         r.observation
             .group(group)
-            .and_then(|g| g.idle_read(generation))
+            .and_then(|g| g.idle_read(at, generation))
     };
-    let verdict = match (read(&first), read(&second)) {
+    let verdict = match (read(&first, first_at), read(&second, second_at)) {
         _ if !comparable => IdleVerdict::NoDecision,
         (p, Some(c)) => agy_idle(p.as_ref(), &c),
         (_, None) => IdleVerdict::Active,
@@ -96,5 +100,7 @@ pub async fn agy_two_read(
         verdict,
         first,
         second,
+        first_at,
+        second_at,
     })
 }

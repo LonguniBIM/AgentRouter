@@ -7,7 +7,10 @@
 
 use crate::config::Config;
 use crate::model::{AGY_DESKTOP, CODEX_DESKTOP, Info, LearnCache, Model, provider_name};
-use aq_core::coordinator::{Applied, Coordinator, ReadOutcome, ReadRequest, timeout_secs};
+use crate::wake::{Flow, IdleNote, WakeEvent};
+use aq_core::coordinator::{
+    Applied, Coordinator, ReadOutcome, ReadRequest, cadence_secs, timeout_secs,
+};
 use aq_core::freshness::{AttemptStatus, BinaryId, UnitValues, ttl_seconds};
 use aq_core::idle::{self, AgyIdleRead, CodexIdleRead, IdleVerdict};
 use aq_core::learning::LearnRead;
@@ -40,10 +43,14 @@ enum Observation {
     Agy(AgyObservation),
 }
 
+#[derive(Debug)]
 pub struct Finished {
     token: u64,
     unit: String,
     provider: Provider,
+    /// When the read ended. The two-read rule compares it with a sliding reset time, so the wait
+    /// until the result is applied must not count.
+    read_at: Epoch,
     /// The CLI's version, also when the read failed.
     version: Option<String>,
     result: std::result::Result<(Observation, BinaryId), ReadError>,
@@ -63,9 +70,26 @@ struct Cycle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum IdlePrev {
+enum IdleRead {
     Codex(CodexIdleRead),
     Agy(AgyIdleRead),
+}
+
+/// The read before, for the two-read idle rule (§3.1, §3.2).
+#[derive(Debug, Clone, PartialEq)]
+struct IdlePrev {
+    read: IdleRead,
+    at: Epoch,
+    /// Two reads by different binaries or of different logins confirm nothing (§5.6 W6 step 2).
+    binary: BinaryId,
+    identity: Option<String>,
+}
+
+/// What ended in the background: a read, or a step of the wake flow.
+#[derive(Debug)]
+pub enum Event {
+    Read(Box<Finished>),
+    Wake(WakeEvent),
 }
 
 pub struct Runtime {
@@ -83,6 +107,9 @@ pub struct Runtime {
     /// The unit of each default login, once known (§3.2: the card follows the current key).
     current: HashMap<Provider, String>,
     prev_idle: HashMap<(String, String), IdlePrev>,
+    /// What the last published read said about idle, until the wake flow has looked at it.
+    notes: Vec<IdleNote>,
+    pub(crate) wake: Flow,
     /// The CLI versions seen by the latest reads.
     pub versions: HashMap<Provider, String>,
     cycle: Option<Cycle>,
@@ -95,27 +122,21 @@ pub fn now_epoch() -> Epoch {
     aq_store::now_epoch()
 }
 
-fn read_error_kind(e: &aq_providers::ReadError) -> &'static str {
-    use aq_providers::ReadError as R;
-    match e {
-        R::Timeout => "timeout",
-        R::Cancelled => "cancelled",
-        R::Spawn(_) => "spawn",
-        R::Provider(_) => "provider",
-        R::Malformed(_) => "malformed",
-        R::Auth(_) => "auth",
-        R::Refused(_) => "refused",
-        R::IsolationUnverified(_) => "isolation_unverified",
-        R::IdentityChanged => "identity_changed",
-    }
-}
-
 fn app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
 impl Runtime {
     pub fn new(cfg: Arc<Config>, store: Store, settings: Settings) -> Result<Runtime> {
+        // §6.3: the local overrides, which only turn capabilities off.
+        let (matrix, unreadable) = cfg.matrix.with_override_file(
+            &store.root().capability_overrides(),
+            env!("CARGO_PKG_VERSION"),
+        );
+        let cfg = Arc::new(Config {
+            matrix: Arc::new(matrix),
+            ..(*cfg).clone()
+        });
         let job = Arc::new(Job::new()?);
         let versions = Arc::new(VersionCache::new());
         let mut codex = CodexReader::new(job.clone(), versions.clone());
@@ -123,7 +144,7 @@ impl Runtime {
         let mut agy = AgyReader::new(job.clone(), versions);
         agy.timeout = cfg.agy_timeout;
         agy.matrix = cfg.matrix.clone();
-        let now = now_epoch();
+        let now = cfg.clock.instant().wall;
         let mut cache = LearnCache::default();
         let model = Model::load(&store, now, &mut cache, &HashMap::new())?;
         let mut current = HashMap::new();
@@ -151,6 +172,8 @@ impl Runtime {
             cache,
             current,
             prev_idle: HashMap::new(),
+            notes: Vec::new(),
+            wake: Flow::default(),
             versions,
             cycle: None,
             cycles: 0,
@@ -164,7 +187,91 @@ impl Runtime {
         for a in rt.store.accounts()? {
             rt.load_account(&a);
         }
+        rt.recadence();
+        if unreadable.is_some() {
+            // The kind only; the text can quote the file.
+            rt.wake_log(
+                "wake.overrides",
+                &Default::default(),
+                None,
+                "capability-overrides.json not readable: idle and wake off",
+            );
+        }
         Ok(rt)
+    }
+
+    /// Wall time of the injected clock.
+    pub fn now(&self) -> Epoch {
+        self.cfg.clock.instant().wall
+    }
+
+    /// Whether any account that can be routed to has opted in to auto-switch (§6.2, D46): then
+    /// each unit has its own cadence instead of the user's interval.
+    pub fn cadenced(&self) -> bool {
+        self.model
+            .units
+            .iter()
+            .any(|u| u.opted_in_auto_switch && !u.hidden())
+    }
+
+    /// §6.2 Cadence: `interval_u` of every unit from the opt-ins, the target and its 5h, and for
+    /// the other units their own next reset.
+    pub(crate) fn recadence(&mut self) {
+        let any = self.cadenced();
+        let target = self
+            .store
+            .shim_target()
+            .ok()
+            .flatten()
+            .map(|t| t.account_ref);
+        let user = self.interval();
+        for name in self.read_units() {
+            let unit = match name.as_str() {
+                DEFAULT_CODEX => self.default_unit(Provider::Codex),
+                DEFAULT_AGY => self.default_unit(Provider::Antigravity),
+                _ => name.clone(),
+            };
+            let is_target = target.as_ref() == Some(&unit);
+            let windows: Vec<Window> = self
+                .model
+                .units
+                .iter()
+                .filter(|u| u.unit == unit)
+                .flat_map(|u| <[Window; 2]>::from(u.windows()))
+                .collect();
+            let five = windows.first().and_then(Window::valid_remaining);
+            self.coord
+                .set_interval(&name, cadence_secs(user, any, is_target, five));
+            let since = self.coord.last_attempt_at(&name);
+            let reset = windows
+                .iter()
+                .filter_map(|w| w.resets_at)
+                .filter(|r| since.is_some_and(|s| *r > s))
+                .min();
+            self.coord
+                .set_reset_at(&name, reset.filter(|_| any && !is_target));
+        }
+    }
+
+    /// When the next read of any unit is due.
+    pub fn next_due(&self) -> Option<Epoch> {
+        self.coord.next_due(self.now())
+    }
+
+    /// The reads whose own cadence is due.
+    pub fn refresh_due(&mut self) {
+        let now = self.now();
+        let reqs = self.coord.refresh_due(now);
+        if !reqs.is_empty() {
+            self.begin_cycle(now);
+            self.start(reqs);
+        }
+    }
+
+    /// One unit, coalesced with a read in flight.
+    pub(crate) fn refresh_unit(&mut self, id: &str) {
+        let reqs = self.coord.request_refresh(&[id], self.now());
+        self.start(reqs);
     }
 
     pub fn interval(&self) -> i64 {
@@ -184,23 +291,32 @@ impl Runtime {
     }
 
     pub fn reload(&mut self) -> Result<()> {
-        self.model = Model::load(&self.store, now_epoch(), &mut self.cache, &self.current)?;
+        self.model = Model::load(&self.store, self.now(), &mut self.cache, &self.current)?;
         Ok(())
     }
 
     /// §4.3: re-decide the routing target, when this runtime is the routing writer.
     pub fn route(&mut self, now: Epoch) -> Result<Option<crate::routing::Routed>> {
-        if !self.routing {
-            return Ok(None);
-        }
-        let rules = crate::docs::rules(&self.settings);
-        crate::routing::route(&self.store, &self.model, &self.cfg, &rules, now).map(Some)
+        let r = if self.routing {
+            let rules = crate::docs::rules(&self.settings);
+            Some(crate::routing::route(
+                &self.store,
+                &self.model,
+                &self.cfg,
+                &rules,
+                now,
+            )?)
+        } else {
+            None
+        };
+        self.recadence();
+        Ok(r)
     }
 
     /// The auto-switch opt-in of a Codex account (§4.1). Turning one on also lifts the
     /// suspension an activation or recovery left (§6.7 step 8); then the target is re-decided.
     pub fn set_auto_switch(&mut self, id: &str, on: bool) -> Result<()> {
-        let now = now_epoch();
+        let now = self.now();
         self.store.set_auto_switch(id, on, now)?;
         self.reload()?;
         self.route(now)?;
@@ -215,6 +331,7 @@ impl Runtime {
         let a = self.store.account(id)?;
         self.load_account(&a);
         self.reload()?;
+        self.recadence();
         self.refresh_all(None);
         Ok(())
     }
@@ -227,34 +344,31 @@ impl Runtime {
             .set_revision(self.store.gates()?.catalog_revision);
         self.reload()?;
         // The target's generation changed: revoked at once (§4.3 row 1).
-        self.route(now_epoch())?;
-        let reqs = self.coord.request_refresh(&[id], now_epoch());
+        self.route(self.now())?;
+        let reqs = self.coord.request_refresh(&[id], self.now());
         self.start(reqs);
         Ok(())
     }
 
     /// Hide or restore (§5.5). A read in flight for a hidden account is discarded on return.
     pub fn set_hidden(&mut self, id: &str, hidden: bool) -> Result<()> {
-        self.store.set_hidden(id, hidden, now_epoch())?;
+        self.store.set_hidden(id, hidden, self.now())?;
         if hidden {
             self.coord.hide(id);
         } else {
             self.coord.unhide(id);
-            let reqs = self.coord.request_refresh(&[id], now_epoch());
+            let reqs = self.coord.request_refresh(&[id], self.now());
             self.start(reqs);
         }
         self.reload()?;
         // A hidden target is revoked at once (§4.3 row 1).
-        self.route(now_epoch())?;
+        self.route(self.now())?;
         Ok(())
     }
 
     pub fn set_settings(&mut self, s: Settings) {
         self.settings = s;
-        let i = self.interval();
-        for u in self.read_units() {
-            self.coord.set_interval(&u, i);
-        }
+        self.recadence();
     }
 
     fn read_units(&self) -> Vec<String> {
@@ -271,18 +385,8 @@ impl Runtime {
 
     /// F5, the Refresh button, or the timer: every visible unit, coalesced with reads in flight.
     pub fn refresh_all(&mut self, provider: Option<Provider>) {
-        let now = now_epoch();
-        if self.cycle.is_none() {
-            self.cycles += 1;
-            self.cycle = Some(Cycle {
-                id: format!("refresh-{now:x}-{:x}", self.cycles),
-                started: Instant::now(),
-                first_ms: None,
-                applied: 0,
-                failed: 0,
-                last_ms: [0; 2],
-            });
-        }
+        let now = self.now();
+        self.begin_cycle(now);
         let reqs = match provider {
             None => self.coord.request_refresh_all(now),
             Some(p) => {
@@ -303,6 +407,20 @@ impl Runtime {
             }
         };
         self.start(reqs);
+    }
+
+    fn begin_cycle(&mut self, now: Epoch) {
+        if self.cycle.is_none() {
+            self.cycles += 1;
+            self.cycle = Some(Cycle {
+                id: format!("refresh-{now:x}-{:x}", self.cycles),
+                started: Instant::now(),
+                first_ms: None,
+                applied: 0,
+                failed: 0,
+                last_ms: [0; 2],
+            });
+        }
     }
 
     pub fn idle(&self) -> bool {
@@ -333,7 +451,7 @@ impl Runtime {
     }
 
     /// The folder of a catalog profile, validated at every use (§6.4).
-    fn profile_dir(&self, a: &AccountRow) -> std::result::Result<PathBuf, ReadError> {
+    pub(crate) fn profile_dir(&self, a: &AccountRow) -> std::result::Result<PathBuf, ReadError> {
         match (&a.external_path, a.active_generation) {
             (Some(p), _) => self
                 .store
@@ -365,11 +483,13 @@ impl Runtime {
             };
             let (versions, job) = (self.codex.versions.clone(), self.job.clone());
             let cancel = self.cancel.clone();
+            let clock = self.cfg.clock.clone();
             self.tasks.spawn(async move {
                 let result = match work {
                     Ok(f) => f.await,
                     Err(e) => Err(e),
                 };
+                let read_at = clock.instant().wall;
                 // From the cache of this read, so it costs a process only when the read did not
                 // get that far.
                 let version = match &bin {
@@ -384,6 +504,7 @@ impl Runtime {
                     token,
                     unit,
                     provider,
+                    read_at,
                     version,
                     result,
                 }
@@ -462,12 +583,36 @@ impl Runtime {
         }
     }
 
+    /// The next finished read or wake step; pends forever while nothing runs.
+    pub async fn next_event(&mut self) -> Event {
+        let (reads, wake) = (&mut self.tasks, &mut self.wake.tasks);
+        loop {
+            tokio::select! {
+                Some(r) = reads.join_next() => if let Ok(f) = r {
+                    return Event::Read(Box::new(f));
+                },
+                // A step that panicked leaves its row as it is: the next start settles it.
+                Some(r) = wake.join_next() => if let Ok(e) = r {
+                    return Event::Wake(e);
+                },
+                else => std::future::pending().await,
+            }
+        }
+    }
+
+    pub fn handle(&mut self, e: Event) -> Result<()> {
+        match e {
+            Event::Read(f) => self.apply(*f).map(|_| ()),
+            Event::Wake(e) => self.on_wake(e),
+        }
+    }
+
     /// Applies one finished read: revision guard, publication, follow-up reads.
     pub fn apply(&mut self, f: Finished) -> Result<Applied> {
         if matches!(f.result, Err(ReadError::Cancelled)) {
             return Ok(Applied::DiscardedUnknown);
         }
-        let now = now_epoch();
+        let now = self.now();
         if let Some(v) = &f.version {
             self.versions.insert(f.provider, v.clone());
         }
@@ -508,6 +653,9 @@ impl Runtime {
             self.publish(&f, generation, now)?;
             self.reload()?;
             self.route(now)?;
+            for n in std::mem::take(&mut self.notes) {
+                self.wake_on_read(&n)?;
+            }
         }
         if self.tasks.is_empty()
             && let Some(c) = self.cycle.take()
@@ -546,7 +694,12 @@ impl Runtime {
             provider: provider_name(f.provider).into(),
             attempt_at: now,
             status: "ok".into(),
-            ttl_seconds: ttl_seconds(self.interval(), timeout_secs(f.provider)),
+            ttl_seconds: ttl_seconds(
+                self.coord
+                    .interval(&f.unit)
+                    .unwrap_or_else(|| self.interval()),
+                timeout_secs(f.provider),
+            ),
             generation: Some(generation),
             catalog_revision: self.coord.revision(),
             cli_version: None,
@@ -586,13 +739,13 @@ impl Runtime {
                     unit: Some(unit.clone()),
                     stage: Some("read".into()),
                     // The kind only: a CLI's own message can name folders of this PC.
-                    reason: Some(read_error_kind(e).into()),
+                    reason: Some(e.kind().into()),
                     outcome: Some(status.clone()),
                     freshness: Some("stale".into()),
                     ..LogEntry::default()
                 });
                 for grp in groups {
-                    self.prev_idle.remove(&(unit.clone(), grp.clone()));
+                    self.judge_idle(&unit, &grp, None, f.read_at);
                     self.store.publish(&Attempt {
                         unit: unit.clone(),
                         grp,
@@ -613,15 +766,13 @@ impl Runtime {
                 } else {
                     f.unit.clone()
                 };
-                let read = o.idle_read(now, generation);
-                let verdict = read.as_ref().map(|r| {
-                    let prev = match self.prev_idle.get(&(unit.clone(), String::new())) {
-                        Some(IdlePrev::Codex(p)) => Some(*p),
-                        _ => None,
-                    };
-                    idle::codex_idle(prev.as_ref(), r)
+                let read = o.idle_read(f.read_at, generation).map(|r| IdlePrev {
+                    read: IdleRead::Codex(r),
+                    at: f.read_at,
+                    binary: binary.clone(),
+                    identity: identity.clone(),
                 });
-                self.remember_idle(&unit, "", read.map(IdlePrev::Codex));
+                let verdict = self.judge_idle(&unit, "", read, f.read_at);
                 let info = Info {
                     email: o.account.email.clone(),
                     plan: o
@@ -635,6 +786,7 @@ impl Runtime {
                     credits: Some(o.limits.credits.clone()),
                     idle: verdict == Some(IdleVerdict::Idle)
                         && self.cfg.matrix.lookup(Cli::Codex, &o.cli_version).idle,
+                    five_hour_disabled: false,
                 };
                 self.publish_ok(
                     Attempt {
@@ -667,20 +819,22 @@ impl Runtime {
                     groups.push(String::new());
                 }
                 for grp in groups {
-                    let read = o.group(&grp).and_then(|g| g.idle_read(generation));
-                    let verdict = read.as_ref().map(|r| {
-                        let prev = match self.prev_idle.get(&(unit.clone(), grp.clone())) {
-                            Some(IdlePrev::Agy(p)) => Some(*p),
-                            _ => None,
-                        };
-                        idle::agy_idle(prev.as_ref(), r)
-                    });
-                    self.remember_idle(&unit, &grp, read.map(IdlePrev::Agy));
+                    let read = o
+                        .group(&grp)
+                        .and_then(|g| g.idle_read(f.read_at, generation))
+                        .map(|r| IdlePrev {
+                            read: IdleRead::Agy(r),
+                            at: f.read_at,
+                            binary: binary.clone(),
+                            identity: Some(key.clone()),
+                        });
+                    let verdict = self.judge_idle(&unit, &grp, read, f.read_at);
                     let info = Info {
                         email: Some(o.email.trim().to_string()),
                         identity: Some(key.clone()),
                         idle: verdict == Some(IdleVerdict::Idle)
                             && self.cfg.matrix.lookup(Cli::Agy, &o.cli_version).idle,
+                        five_hour_disabled: o.group(&grp).is_some_and(|g| g.five_hour_disabled()),
                         ..Info::default()
                     };
                     self.publish_ok(
@@ -701,12 +855,41 @@ impl Runtime {
         }
     }
 
-    fn remember_idle(&mut self, unit: &str, grp: &str, read: Option<IdlePrev>) {
-        let k = (unit.to_string(), grp.to_string());
-        match read {
-            Some(r) => self.prev_idle.insert(k, r),
-            None => self.prev_idle.remove(&k),
-        };
+    /// The two-read idle rule for this read and the one before it, which it then replaces.
+    fn judge_idle(
+        &mut self,
+        unit: &str,
+        grp: &str,
+        read: Option<IdlePrev>,
+        now: Epoch,
+    ) -> Option<IdleVerdict> {
+        let key = (unit.to_string(), grp.to_string());
+        let prev = self.prev_idle.remove(&key);
+        let verdict = read.as_ref().map(|r| {
+            let v = match (r.read, prev.as_ref().map(|p| p.read)) {
+                (IdleRead::Codex(c), Some(IdleRead::Codex(p))) => idle::codex_idle(Some(&p), &c),
+                (IdleRead::Codex(c), _) => idle::codex_idle(None, &c),
+                (IdleRead::Agy(c), Some(IdleRead::Agy(p))) => idle::agy_idle(Some(&p), &c),
+                (IdleRead::Agy(c), _) => idle::agy_idle(None, &c),
+            };
+            let comparable = prev
+                .as_ref()
+                .is_none_or(|p| p.binary == r.binary && p.identity == r.identity);
+            if v == IdleVerdict::Idle && !comparable {
+                IdleVerdict::NoDecision
+            } else {
+                v
+            }
+        });
+        self.notes.push(IdleNote {
+            key: key.clone(),
+            verdict,
+            reads: [prev.map_or(now, |p| p.at), now],
+        });
+        if let Some(r) = read {
+            self.prev_idle.insert(key, r);
+        }
+        verdict
     }
 
     fn publish_ok(&mut self, a: Attempt, info: &Info, verdict: Option<IdleVerdict>) -> Result<()> {

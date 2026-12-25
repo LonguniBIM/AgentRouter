@@ -61,26 +61,66 @@ pub fn codex_idle(previous: Option<&CodexIdleRead>, current: &CodexIdleRead) -> 
 /// One Antigravity 5h bucket read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AgyIdleRead {
+    pub at: Epoch,
     pub generation: u32,
     /// Fraction remaining as reported (1 = full).
     pub remaining_fraction: f64,
     pub has_reset_time: bool,
+    /// The reset time; `None` with `has_reset_time` means it could not be read.
+    pub resets_at: Option<Epoch>,
+    /// The bucket carries `"disabled": true` (§3.2 A1, D7).
+    pub disabled: bool,
 }
 
-fn agy_unstarted(r: &AgyIdleRead) -> bool {
-    r.remaining_fraction == 1.0 && !r.has_reset_time
+/// How a full bucket that may be unstarted reports its reset time (§3.2, D60).
+#[derive(Clone, Copy, PartialEq)]
+enum Unstarted {
+    NoReset,
+    /// About 5 h after the read: unstarted if it moves with the clock.
+    FullWindow(Epoch),
 }
 
-/// Antigravity rule: `remaining_fraction == 1` and no `reset_time` on two consecutive reads in
-/// the same generation.
-pub fn agy_idle(previous: Option<&AgyIdleRead>, current: &AgyIdleRead) -> IdleVerdict {
-    if !agy_unstarted(current) {
-        return IdleVerdict::Active;
+fn agy_unstarted(r: &AgyIdleRead) -> Option<Unstarted> {
+    if r.disabled || r.remaining_fraction != 1.0 {
+        return None;
     }
-    match previous {
-        None => IdleVerdict::PossiblyIdle,
-        Some(p) if p.generation != current.generation => IdleVerdict::NoDecision,
-        Some(p) if agy_unstarted(p) => IdleVerdict::Idle,
-        Some(_) => IdleVerdict::PossiblyIdle,
+    match r.resets_at {
+        None if !r.has_reset_time => Some(Unstarted::NoReset),
+        Some(t) if ((t - r.at) - WINDOW_SECS).abs() <= WINDOW_TOLERANCE_SECS => {
+            Some(Unstarted::FullWindow(t))
+        }
+        _ => None,
+    }
+}
+
+/// Antigravity rule: `remaining_fraction == 1` on two consecutive reads in the same generation,
+/// with either no `reset_time` on both, or (D60) one that moves with the clock as in
+/// [`codex_idle`]. A `disabled` bucket is never idle (D7).
+pub fn agy_idle(previous: Option<&AgyIdleRead>, current: &AgyIdleRead) -> IdleVerdict {
+    let Some(now) = agy_unstarted(current) else {
+        return IdleVerdict::Active;
+    };
+    let Some(prev) = previous else {
+        return IdleVerdict::PossiblyIdle;
+    };
+    if prev.generation != current.generation {
+        return IdleVerdict::NoDecision;
+    }
+    let elapsed = current.at - prev.at;
+    match (agy_unstarted(prev), now) {
+        (Some(Unstarted::NoReset), Unstarted::NoReset) => IdleVerdict::Idle,
+        (Some(Unstarted::FullWindow(_)), Unstarted::FullWindow(_)) if elapsed < MIN_GAP_SECS => {
+            IdleVerdict::PossiblyIdle
+        }
+        (Some(Unstarted::FullWindow(a)), Unstarted::FullWindow(b)) => {
+            if b - a >= elapsed - SLIDE_TOLERANCE_SECS {
+                IdleVerdict::Idle
+            } else {
+                // The reset time stood still: the window is running.
+                IdleVerdict::Active
+            }
+        }
+        // The two forms cannot be compared: a reset time that has just appeared may be a start.
+        _ => IdleVerdict::PossiblyIdle,
     }
 }

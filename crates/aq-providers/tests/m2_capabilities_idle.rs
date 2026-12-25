@@ -17,9 +17,9 @@ fn m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off() {
     let m = Matrix::builtin();
     let c = m.lookup(Cli::Codex, "0.179.0");
     assert!(c.supported && c.read);
-    // Every action stays off until its own gate (V3, V4, V7) passes. The shim wraps 0.179.0:
-    // V6a and V6b passed (D45, SPEC 5.8 §6.3).
-    assert!(!c.idle && !c.wake && !c.reset && !c.reset_replay_supported);
+    // Idle and wake: V3 and V4 passed (D62). Reset stays off until V7 passes. The shim wraps
+    // 0.179.0: V6a and V6b passed (D45, SPEC 5.8 §6.3).
+    assert!(c.idle && c.wake && !c.reset && !c.reset_replay_supported);
     assert!(c.shim_wraps, "codex 0.179.0 is wrapped (D45)");
     let npm = m.lookup(Cli::Codex, "0.170.0");
     assert!(
@@ -28,6 +28,11 @@ fn m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off() {
     );
     let a = m.lookup(Cli::Agy, "1.6.2");
     assert!(a.supported && !a.idle && !a.wake, "agy 1.6.2");
+    let a = m.lookup(Cli::Agy, "1.6.3");
+    assert!(a.supported && !a.idle && !a.wake, "agy 1.6.3");
+    // V5 passed (D62).
+    let a = m.lookup(Cli::Agy, "1.6.4");
+    assert!(a.supported && a.idle && a.wake && !a.reset, "agy 1.6.4");
     // agy 1.6.1 was dropped from the matrix (V1 FAIL path, Owner decision 2026-12-23): it is an
     // unknown version now, read-only with the banner.
     assert_eq!(m.lookup(Cli::Agy, "1.6.1"), Capabilities::UNKNOWN);
@@ -47,6 +52,7 @@ fn m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off() {
         e["resetReplaySupported"] = json!(true);
         e["wake"] = json!(true);
         e["idle"] = json!(true);
+        e["wakeCompletionSignal"] = json!(null);
     }
     let mut t = Matrix::parse(&tampered.to_string()).unwrap();
     let c = t.lookup(Cli::Codex, "0.179.0");

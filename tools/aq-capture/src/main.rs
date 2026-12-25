@@ -237,12 +237,12 @@ fn capture_agy(a: &Args, rt: &tokio::runtime::Runtime, job: Arc<Job>) {
             .groups
             .iter()
             .map(|g| {
-                let p = g.idle_read(1);
+                let p = g.idle_read(first.first_at, 1);
                 let c = first
                     .second
                     .observation
                     .group(&g.name)
-                    .and_then(|x| x.idle_read(1));
+                    .and_then(|x| x.idle_read(first.second_at, 1));
                 let verdict = match (p, c) {
                     (p, Some(c)) => format!("{:?}", aq_core::idle::agy_idle(p.as_ref(), &c)),
                     _ => "Active".into(),

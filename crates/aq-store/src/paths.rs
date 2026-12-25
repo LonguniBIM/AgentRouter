@@ -95,6 +95,10 @@ impl DataRoot {
     pub fn settings_json(&self) -> PathBuf {
         self.root.join("settings.json")
     }
+    /// Local overrides of the capability matrix; they only turn capabilities off (§6.3).
+    pub fn capability_overrides(&self) -> PathBuf {
+        self.root.join("capability-overrides.json")
+    }
     pub fn state_db(&self) -> PathBuf {
         self.root.join("state.db")
     }

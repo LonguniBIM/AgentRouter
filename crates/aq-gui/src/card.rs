@@ -33,6 +33,8 @@ pub enum Action {
     Relogin,
     /// §5.5, after a confirmation.
     Hide,
+    /// The wake opt-in (§5.6). Turning a paused one on asks first (W8).
+    Wake(bool),
 }
 
 /// What the card menu may offer.
@@ -43,6 +45,17 @@ pub struct Allow {
     /// Re-login may start: writable, no sign-in running, and for Antigravity an
     /// isolation-verified `agy` (§3.2, A2).
     pub relogin: bool,
+    /// The installed CLI version starts windows (§5.6 W6), and the database is writable.
+    pub wake: bool,
+}
+
+/// The line under the 5h ring. A `disabled` bucket shows its value and says so (D7).
+fn five_hour_line(s: &Section) -> String {
+    if s.five_hour_disabled {
+        "5h · disabled".into()
+    } else {
+        format!("5h · {}", when(&s.view.five_hour, s.idle))
+    }
 }
 
 /// `dd/MM HH:mm`, `idle`, `not reported` or `—`.
@@ -76,6 +89,12 @@ fn describe(c: &Card) -> String {
             percent(x.view.weekly.valid_remaining()),
             x.status
         );
+        if x.five_hour_disabled {
+            s += ", 5h limit marked disabled";
+        }
+        if let Some(n) = x.wake_note() {
+            s += &format!(", {n}");
+        }
     }
     s
 }
@@ -98,7 +117,7 @@ fn windows(ink: &mut Ink<'_>, r: Rect, s: &Section, radius: f32, big: f32) {
         pos2(c.x, c.y + radius + 6.0),
         Align2::CENTER_TOP,
         left + 14.0,
-        &format!("5h · {}", when(five, s.idle)),
+        &five_hour_line(s),
         theme::regular(10.5),
         theme::MUTED,
     );
@@ -129,6 +148,17 @@ fn windows(ink: &mut Ink<'_>, r: Rect, s: &Section, radius: f32, big: f32) {
         theme::regular(10.5),
         theme::MUTED,
     );
+    if let Some(n) = s.wake_note() {
+        ink.text(
+            &format!("{} wake", s.group),
+            pos2(x, bar.max.y + 20.0),
+            Align2::LEFT_TOP,
+            w,
+            &n,
+            theme::regular(10.5),
+            theme::AMBER,
+        );
+    }
 }
 
 /// Draws `c` in `rect`. `selected` shows the keyboard selection.
@@ -371,6 +401,26 @@ fn menu_button(
                 .clicked()
         {
             out.push(Action::Relogin);
+        }
+        // Offered only where the version starts windows; turning it off is always possible.
+        if let Some(w) = c.wake() {
+            let unit = match c.provider {
+                Provider::Codex => "",
+                Provider::Antigravity => " (Gemini)",
+            };
+            if allow.wake && !w.opted_in && ui.button(format!("Turn wake on{unit}")).clicked() {
+                out.push(Action::Wake(true));
+            }
+            if allow.wake
+                && w.opted_in
+                && w.paused.is_some()
+                && ui.button(format!("Resume wake{unit}…")).clicked()
+            {
+                out.push(Action::Wake(true));
+            }
+            if allow.writable && w.opted_in && ui.button(format!("Turn wake off{unit}")).clicked() {
+                out.push(Action::Wake(false));
+            }
         }
         if ui
             .add_enabled(registered && allow.writable, egui::Button::new("Hide…"))

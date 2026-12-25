@@ -123,7 +123,8 @@ fn t29_failed_reads_keep_values_stale_without_badge() {
 #[test]
 fn t13c_mixed_outcomes_show_stale_labels_and_failure_count() {
     let mut lab = Lab::new();
-    lab.cfg.codex_timeout = Duration::from_secs(8);
+    // Only the hanging account may reach it; under load Windows needs seconds to start the others.
+    lab.cfg.codex_timeout = Duration::from_secs(20);
     {
         let (_w, store) = lab.writer();
         let fault = |k: &str| json!({ "faults": { "account/rateLimits/read": { "kind": k } } });
@@ -139,7 +140,7 @@ fn t13c_mixed_outcomes_show_stale_labels_and_failure_count() {
         }
     }
     let e = start(&lab);
-    wait_for("three failures", 30, || {
+    wait_for("three failures", 60, || {
         settled(&e) && board(&lab, &e.snapshot(), Provider::Codex).failed_units == 3
     });
     let b = board(&lab, &e.snapshot(), Provider::Codex);

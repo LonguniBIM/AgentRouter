@@ -1,6 +1,6 @@
-# AI Quota 5.8 — Progress
+# AI Quota 5.10 — Progress
 
-This file tracks progress against the approved **PLAN 5.8** (`docs/review/PLAN-AI-Quota-5.8-candidate.md`, SHA-256 `F7F236B5…EF97`) and **SPEC 5.8** (`326392CE…6435`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24 and A7 on 2026-12-25:
+This file tracks progress against the approved **PLAN 5.10** (`docs/review/PLAN-AI-Quota-5.10-candidate.md`, SHA-256 `4633C643…3EC8`) and **SPEC 5.10** (`904CBDFD…EEBA`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24 and A7–A9 on 2026-12-25:
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
 - A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
@@ -8,6 +8,8 @@ This file tracks progress against the approved **PLAN 5.8** (`docs/review/PLAN-A
 - A5, decisions D23–D32 from M8: `docs/review/AMD-20261224-15-A5-Approval.md`.
 - A6, decisions D33–D38 from M5: `docs/review/AMD-20261224-16-A6-Approval.md`.
 - A7, decisions D39–D48 from M6a: `docs/review/AMD-20261225-17-A7-Approval.md`.
+- A8, decisions D49–D59 from M6b: `docs/review/AMD-20261225-18-A8-Approval.md`.
+- A9, the Antigravity idle rule D60 from V5: `docs/review/AMD-20261225-19-A9-Approval.md`.
 
 PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
@@ -83,8 +85,14 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - the writer creates `admission.lock` when it opens (D42).
 
     Tests: `m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off` and `m6a_d42_admission_lock`.
-  - Still to do: the window switches (D40) come with the v0.2 window work, the opt-in cadence (D46) with M6b, and shim packaging (D47) with the v0.2 release.
-- [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
+  - Still to do: the window switches (D40) come with the v0.2 window work, the opt-in cadence (D46) with M6b (built, see below), and shim packaging (D47) with the v0.2 release.
+- [ ] **M6b · Wake** — the gates are V3–V5.
+  - **Built and tested on fakes (2026-12-25), branch `claude/sharp-haslett-a769ca`:** T34 (all 19 cases), T35, T27 with D7, V3 on fakes and the D46 cadence pass in temporary data roots; `scripts/check.ps1` exits 0 (316 passed). See `docs/review/evidence/M6b-wake-report.md`.
+  - **Wake is on in the shipped matrix for codex 0.179.0** (V3 and V4 PASS) **and agy 1.6.4** (V5 PASS), by **D62** (2026-12-25), and off for every other version. Each account still has to opt in, and only managed accounts can (SPEC §4.1, A2): the `Desktop` card and registered folders are never woken.
+  - **V3 PASS on real accounts (2026-12-25):** 4 of 4 idle windows recognized, 0 of 3 active windows called idle (`docs/review/evidence/V3-result.md`).
+  - **V4 PASS (2026-12-25, codex 0.179.0, `gpt-6.2-sol`):** `docs/review/evidence/V4-result.md`. Recorded in the matrix (D62).
+  - **V5 PASS (2026-12-25, agy 1.6.4, `gemini-4-neon-low`):** the completed run and the killed run pass, both on one profile in different windows; the completion signal is decided (**Q70** → **D61**), see `docs/review/evidence/V5-status.md`. The first attempt sent nothing, because the idle rule did not fit what agy reports; **Q69** became **D60**, amendment **A9** (SPEC/PLAN 5.10), **approved on 2026-12-25**.
+  - The Owner answered Q58–Q68 as **D49–D59** on 2026-12-25 (`docs/review/evidence/M6b-owner-decisions.md`), all as proposed. Amendment **A8** carries them into SPEC/PLAN 5.9 (`docs/review/AMD-20261225-18-A8-M6b-Decisions.md`); the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-18-A8-Approval.md`), so SPEC/PLAN 5.9 became authoritative (since replaced by 5.10, A9).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
   - **v0.1 (2026-12-24): released.** Exit criteria met (V9 by D30, design by A5). PR #3 merged as `aba0c74`; tag `v0.1.0` on that commit; GitHub release https://github.com/LonguniBIM/AgentRouter/releases/tag/v0.1.0 with `ai-quota-0.1.0-windows-x64.zip` (SHA-256 `98661d47…f988`; `aq-gui.exe` `7F75FEBB…`, `aq.exe` `C06AE772…`). The `RELEASE-NOTES.md` inside that zip was frozen with the tested package and still names SPEC/PLAN 5.5 and V9 as open; `docs/release/RELEASE-NOTES-0.1.md` is current.
