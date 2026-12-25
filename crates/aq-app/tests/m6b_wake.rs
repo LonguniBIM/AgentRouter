@@ -876,6 +876,43 @@ fn t35_antigravity_wakes_only_the_gemini_group_on_an_isolated_version() {
     assert!(!a.rt.store.optin(AG, CLAUDE, "wake").unwrap());
 }
 
+/// An unstarted bucket as agy 1.6.4 reports it: full, with a reset time that moves (D60).
+fn agy_moving(after: &str) -> Value {
+    let five = |t: &str| json!({ "id": "gemini-5h", "window": "5h", "remaining_fraction": 1, "reset_time": t });
+    json!({ "email": EMAIL, "usage": usage(five("$nowIso+18000")),
+        "wake": { "after": { "usage": usage(five(after)) } } })
+}
+
+#[test]
+fn t35_d60_a_moving_reset_time_is_idle_and_a_fixed_one_is_the_window() {
+    let r = Rig::new();
+    let home = r.agy(&agy_moving("$wakeIso+18000"));
+    r.session();
+    let g = r.gate(AG, GEMINI);
+    assert_eq!(
+        (g.state.as_str(), r.rows()),
+        ("blocked", vec!["done".into()])
+    );
+    let end = g.window_end.unwrap();
+    assert!((end - r.clock.now() - 5 * HOUR).abs() < 3 * MIN, "{end}");
+    // Still full, with the reset time standing still: not idle, so nothing more is sent.
+    r.clock.advance(HOUR);
+    r.session();
+    assert_eq!(r.gate(AG, GEMINI).state, "blocked");
+    assert_eq!(sends(&home).len(), 1);
+}
+
+#[test]
+fn t35_d60_a_reset_time_that_still_moves_after_the_request_is_not_a_window() {
+    let r = Rig::new();
+    let home = r.agy(&agy_moving("$nowIso+18000"));
+    r.session();
+    assert_eq!(r.rows(), ["ineffective"]);
+    assert_eq!(r.gate(AG, GEMINI).state, "suspended");
+    r.session();
+    assert_eq!(sends(&home).len(), 1);
+}
+
 #[test]
 fn t35_no_wake_on_a_version_that_does_not_keep_logins_apart() {
     let mut r = Rig::new();

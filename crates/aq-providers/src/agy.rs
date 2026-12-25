@@ -60,11 +60,13 @@ impl AgyGroup {
         }
     }
 
-    pub fn idle_read(&self, generation: u32) -> Option<AgyIdleRead> {
+    pub fn idle_read(&self, at: i64, generation: u32) -> Option<AgyIdleRead> {
         self.five_hour_raw.map(|r| AgyIdleRead {
+            at,
             generation,
             remaining_fraction: r.remaining_fraction,
             has_reset_time: r.has_reset_time,
+            resets_at: self.windows.five_hour.resets_at,
             disabled: r.disabled,
         })
     }

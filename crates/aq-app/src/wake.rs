@@ -638,13 +638,13 @@ impl Runtime {
             };
             let reads = if same_identity && a.signal.present_in(&child) {
                 let gap = clock.sleep(request::POST_READ_GAP);
+                let now = || clock.instant().wall;
                 match &target {
                     Target::Codex(t) => {
-                        let now = || clock.instant().wall;
                         request::codex_post_reads(&codex, t, &a.identity, now, gap, &cancel).await
                     }
                     Target::Agy(t) => {
-                        request::agy_post_reads(&agy, t, &a.key.1, gap, &cancel).await
+                        request::agy_post_reads(&agy, t, &a.key.1, now, gap, &cancel).await
                     }
                 }
             } else {

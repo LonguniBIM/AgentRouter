@@ -118,7 +118,7 @@ fn v5_tool_starts_gemini_only() {
     };
     let home = lab.agy_folder(
         "v5",
-        &json!({ "email": "v5@example.invalid", "usage": bucket(None),
+        &json!({ "email": "v5@example.invalid", "usage": bucket(Some("$nowIso+18000")),
                  "wake": { "after": { "usage": bucket(Some("$wakeIso+18000")) } } }),
     );
     let exe = lab.cfg.agy.clone().unwrap();

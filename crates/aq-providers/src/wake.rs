@@ -12,7 +12,7 @@ use crate::agy::{AgyReader, AgyRun, AgyTarget, STATUS_ARGS, parse_login_status};
 use crate::codex::{CodexReader, CodexTarget, Session, map_account};
 use crate::job::{DRAIN_GRACE, Job};
 use crate::{Cancel, ReadError};
-use aq_core::idle::{IdleVerdict, codex_idle};
+use aq_core::idle::{AgyIdleRead, IdleVerdict, agy_idle, codex_idle};
 use aq_core::validity::agy_key;
 use aq_core::wake::{ChildResult, PostRead};
 use serde_json::{Value, json};
@@ -397,35 +397,44 @@ pub async fn codex_post_reads(
     }
 }
 
-/// Antigravity: the 5h bucket of the group has a `reset_time` when the window is active. A
-/// `disabled` bucket, a missing group and a failed read cannot tell.
+/// Antigravity (D60): the 5h bucket of the group is below 1 with a reset time on either read, or
+/// its reset time stood still across both, is an active window; the two-read idle rule says still
+/// idle. A `disabled` bucket, a missing group, a failed read or a reset time that only just
+/// appeared cannot tell.
 pub async fn agy_post_reads(
     reader: &AgyReader,
     t: &AgyTarget,
     group: &str,
+    now: impl Fn() -> i64,
     gap: impl Future<Output = ()>,
     cancel: &Cancel,
 ) -> Vec<PostRead> {
     let read = async || {
-        let Ok(r) = reader.read(t, cancel).await else {
-            return PostRead::Unreadable;
-        };
-        let Some(g) = r.observation.group(group) else {
-            return PostRead::Unreadable;
-        };
-        match (g.five_hour_raw, g.windows.five_hour.resets_at) {
-            (Some(raw), _) if raw.disabled => PostRead::Unreadable,
-            (Some(_), Some(window_end)) => PostRead::Active { window_end },
-            (Some(raw), None) if !raw.has_reset_time => PostRead::StillIdle,
-            _ => PostRead::Unreadable,
-        }
+        let r = reader.read(t, cancel).await.ok()?;
+        r.observation
+            .group(group)
+            .and_then(|g| g.idle_read(now(), 0))
+            .filter(|b| !b.disabled)
     };
+    let used = |b: &AgyIdleRead| b.resets_at.filter(|_| b.remaining_fraction < 1.0);
+    let active = |window_end| vec![PostRead::Active { window_end }];
     let first = read().await;
-    if matches!(first, PostRead::Active { .. }) {
-        return vec![first];
+    if let Some(end) = first.as_ref().and_then(used) {
+        return active(end);
     }
     gap.await;
-    vec![first, read().await]
+    let second = read().await;
+    if let Some(end) = second.as_ref().and_then(used) {
+        return active(end);
+    }
+    let (Some(a), Some(b)) = (first, second) else {
+        return vec![PostRead::Unreadable];
+    };
+    match (a.resets_at, b.resets_at) {
+        (Some(x), Some(y)) if (y - x).abs() <= 2 => active(y),
+        _ if agy_idle(Some(&a), &b) == IdleVerdict::Idle => vec![PostRead::StillIdle; 2],
+        _ => vec![PostRead::Unreadable],
+    }
 }
 
 #[cfg(test)]

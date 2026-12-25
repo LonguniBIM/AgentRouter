@@ -821,7 +821,7 @@ impl Runtime {
                 for grp in groups {
                     let read = o
                         .group(&grp)
-                        .and_then(|g| g.idle_read(generation))
+                        .and_then(|g| g.idle_read(f.read_at, generation))
                         .map(|r| IdlePrev {
                             read: IdleRead::Agy(r),
                             at: f.read_at,

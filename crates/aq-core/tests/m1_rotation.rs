@@ -62,9 +62,11 @@ fn t27_idle_two_read_rule() {
 
     // Antigravity: 5h 1.0 without `reset_time` once, then twice.
     let a = AgyIdleRead {
+        at: T0,
         generation: 1,
         remaining_fraction: 1.0,
         has_reset_time: false,
+        resets_at: None,
         disabled: false,
     };
     assert_eq!(agy_idle(None, &a), IdleVerdict::PossiblyIdle);
@@ -91,6 +93,46 @@ fn t27_idle_two_read_rule() {
     };
     assert_eq!(agy_idle(Some(&off), &off), IdleVerdict::Active);
     assert_eq!(agy_idle(Some(&off), &a), IdleVerdict::PossiblyIdle);
+
+    // A9 (D60): 1.0 with a reset time about 5 h ahead, as agy 1.6.4 reports an unused bucket.
+    let at = |at: i64, resets_at: i64| AgyIdleRead {
+        at,
+        has_reset_time: true,
+        resets_at: Some(resets_at),
+        ..a
+    };
+    let first = at(T0, T0 + 300 * MIN);
+    let moved = at(T0 + 12, T0 + 300 * MIN + 12);
+    let still = at(T0 + 12, T0 + 300 * MIN);
+    assert_eq!(agy_idle(None, &first), IdleVerdict::PossiblyIdle);
+    assert_eq!(agy_idle(Some(&first), &moved), IdleVerdict::Idle);
+    assert_eq!(agy_idle(Some(&first), &still), IdleVerdict::Active);
+    // Too close together to tell.
+    assert_eq!(
+        agy_idle(Some(&first), &at(T0 + 9, T0 + 300 * MIN + 9)),
+        IdleVerdict::PossiblyIdle
+    );
+    // Moving, but with quota used, in another generation, or `disabled`.
+    let used = AgyIdleRead {
+        remaining_fraction: 0.99,
+        ..moved
+    };
+    assert_eq!(agy_idle(Some(&first), &used), IdleVerdict::Active);
+    let other = AgyIdleRead {
+        generation: 2,
+        ..moved
+    };
+    assert_eq!(agy_idle(Some(&first), &other), IdleVerdict::NoDecision);
+    let off = AgyIdleRead {
+        disabled: true,
+        ..moved
+    };
+    assert_eq!(agy_idle(Some(&first), &off), IdleVerdict::Active);
+    // Full with a reset time far from 5 h: running.
+    assert_eq!(agy_idle(None, &at(T0, T0 + 200 * MIN)), IdleVerdict::Active);
+    // A reset time that appears between the reads may be a window that has just started.
+    assert_eq!(agy_idle(Some(&a), &first), IdleVerdict::PossiblyIdle);
+    assert_eq!(agy_idle(Some(&moved), &a), IdleVerdict::PossiblyIdle);
 }
 
 // ---------------------------------------------------------------- T28

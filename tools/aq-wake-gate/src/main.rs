@@ -198,7 +198,7 @@ async fn run(a: Args) {
     let reads = if is_codex {
         wake::codex_post_reads(&codex, &ct, &ready.identity, now_epoch, gap, &cancel).await
     } else {
-        wake::agy_post_reads(&agy, &at, AGY_GROUP, gap, &cancel).await
+        wake::agy_post_reads(&agy, &at, AGY_GROUP, now_epoch, gap, &cancel).await
     };
     let classified_ms = t0.elapsed().as_millis() as u64;
     let window_end = reads.iter().find_map(|r| match r {
