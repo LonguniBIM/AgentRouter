@@ -1,4 +1,4 @@
-//! M8 · v0.1 release, end to end on the **release package** (PLAN 5.5 §2 M8, §5, §7): T23, T24,
+//! M8 · v0.1 and v0.2 releases, end to end on the **release package** (PLAN 5.5 §2 M8, §5, §7): T23, T24,
 //! T25, and the parts of T48, T53 and T57 that need the shipped `aq.exe` and `aq-gui.exe`.
 //!
 //! Every test here is ignored by default: it needs the package that `scripts/package.ps1` builds
@@ -459,9 +459,9 @@ fn first_install(lab: &Lab) {
 fn t24_release_upgrade_1_1_and_roll_back() {
     let lab = seeded();
     first_install(&lab);
-    activate_later_build(&lab, "0.1.1", 1, MIGRATE_1_1);
+    activate_later_build(&lab, "0.2.1", 1, MIGRATE_1_1);
     let root = &lab.cfg.root;
-    assert_eq!(bin_version(root).as_deref(), Some("0.1.1"));
+    assert_eq!(bin_version(root).as_deref(), Some("0.2.1"));
     assert_eq!(q1::<i64>(&db(root), "PRAGMA user_version"), 101);
     assert_suspended(root);
     later_build_writes(root, true);
@@ -481,7 +481,7 @@ fn t24_release_upgrade_1_1_and_roll_back() {
         opt_in(&s);
     }
 
-    // Roll back: the activation procedure towards 0.1.0, with no restore.
+    // Roll back: the activation procedure towards this build, with no restore.
     let o = aq_of(&lab, VERSION, &["activate", VERSION]);
     assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
     assert_eq!(bin_version(root).as_deref(), Some(VERSION));
@@ -497,7 +497,7 @@ fn t24_release_upgrade_1_1_and_roll_back() {
 fn t24_release_upgrade_1_2_and_roll_back() {
     let lab = seeded();
     first_install(&lab);
-    activate_later_build(&lab, "0.1.2", 2, MIGRATE_1_2);
+    activate_later_build(&lab, "0.2.2", 2, MIGRATE_1_2);
     let root = &lab.cfg.root;
     assert_eq!(q1::<i64>(&db(root), "PRAGMA user_version"), 102);
     assert_eq!(q1::<i64>(&db(root), "SELECT min_writer_minor FROM meta"), 2);
@@ -538,12 +538,12 @@ fn t24_release_upgrade_1_2_and_roll_back() {
         aq_of(&lab, VERSION, &["read"]).json()["recoveryState"],
         "ok"
     );
-    assert_eq!(bin_version(root).as_deref(), Some("0.1.2"));
+    assert_eq!(bin_version(root).as_deref(), Some("0.2.2"));
 
     // The rollback by the installed 1.2 build (the driver stands in for it): the activation
-    // procedure towards 0.1.0, with no restore.
+    // procedure towards this build, with no restore.
     let mut req = activation_request(root, VERSION);
-    req["from"] = json!("0.1.2");
+    req["from"] = json!("0.2.2");
     req["buildSchema"] = json!([1, 2]);
     let r = Held::start(req, "A1", json!(null)).finish(json!(null));
     assert_eq!(r["ok"], "done", "{r}");
@@ -824,9 +824,9 @@ fn t25_release_package_fixtures_and_logs_hold_no_secrets() {
 fn t48_release_activation_procedure_quiesces_the_shipped_window() {
     let lab = seeded();
     install(&lab, VERSION);
-    install(&lab, "0.1.1");
+    install(&lab, "0.2.1");
     let root = lab.cfg.root.clone();
-    for to in [VERSION, "0.1.1", VERSION].iter() {
+    for to in [VERSION, "0.2.1", VERSION].iter() {
         // A window of the installed build is running (the first time: of the package).
         let gui = root.bin_dir().join("aq-gui.exe");
         let exe = if gui.exists() {
@@ -1241,7 +1241,8 @@ fn t48_release_install_cmd_installs_and_runs_again() {
     let o = install_cmd(&lab, &release_dir());
     assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
     assert!(
-        o.stdout.contains("Installed: AI Quota 0.1.0 is active."),
+        o.stdout
+            .contains(&format!("Installed: AI Quota {VERSION} is active.")),
         "{}",
         o.stdout
     );
@@ -1395,4 +1396,69 @@ fn t36_release_package_ships_the_shim_and_uninstall_keeps_the_user_path() {
         Registry::user_path().read().unwrap() == before,
         "uninstall changed the User PATH"
     );
+}
+
+/// The v0.1.0 package (`AQ_PREVIOUS_RELEASE_DIR`, built from tag `v0.1.0`).
+fn previous_release_dir() -> PathBuf {
+    PathBuf::from(
+        std::env::var_os("AQ_PREVIOUS_RELEASE_DIR")
+            .expect("AQ_PREVIOUS_RELEASE_DIR: the v0.1.0 package folder"),
+    )
+}
+
+/// v0.2 over v0.1 (PLAN §7.2, §7.5): install the v0.1.0 package with its own `install.cmd`, then
+/// this package's. The data is kept, the shim lands in `bin\` but is not turned on, and
+/// automation stays suspended (OD-3). Roll back with `aq activate 0.1.0` (no restore within
+/// schema major 1): `bin\` then holds no shim, and the v0.1.0 build reads the same accounts.
+#[test]
+#[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
+fn t48_release_upgrade_from_the_v0_1_0_package_and_roll_back() {
+    let lab = seeded();
+    let root = lab.cfg.root.clone();
+    let units = |v: &str| {
+        aq_of(&lab, v, &["read", "--refresh", "--provider", "codex"]).json()["units"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+
+    let o = install_cmd(&lab, &previous_release_dir());
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert_eq!(bin_version(&root).as_deref(), Some("0.1.0"));
+    assert!(!root.bin_dir().join("codex.exe").exists());
+    // The two managed accounts and the default login.
+    let n = units("0.1.0");
+    assert_eq!(n, 3);
+
+    let o = install_cmd(&lab, &release_dir());
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert!(
+        o.stdout
+            .contains(&format!("Installed: AI Quota {VERSION} is active.")),
+        "{}",
+        o.stdout
+    );
+    assert_eq!(bin_version(&root).as_deref(), Some(VERSION));
+    assert!(journal(&root).unwrap().is_done());
+    assert!(root.bin_dir().join("codex.exe").is_file());
+    assert_suspended(&root);
+    assert_eq!(units(VERSION), n);
+    let st = aq_of(&lab, VERSION, &["shim", "status"]);
+    assert_eq!(st.code, 0, "{}", st.stderr);
+    assert!(st.stdout.contains("shim present: yes"), "{}", st.stdout);
+    assert!(st.stdout.contains("first in PATH: no"), "{}", st.stdout);
+
+    // Roll back, run with the aq.exe of the version being left.
+    let o = aq_of(&lab, VERSION, &["activate", "0.1.0"]);
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert_eq!(bin_version(&root).as_deref(), Some("0.1.0"));
+    assert!(journal(&root).unwrap().is_done());
+    assert!(!root.bin_dir().join("codex.exe").exists());
+    assert_eq!(units("0.1.0"), n);
+
+    // And forward again.
+    let o = aq_of(&lab, VERSION, &["activate", VERSION]);
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert_eq!(bin_version(&root).as_deref(), Some(VERSION));
+    assert_eq!(units(VERSION), n);
 }
