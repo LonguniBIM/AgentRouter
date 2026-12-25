@@ -21,9 +21,19 @@ After the Owner approved the idle rule (D60, amendment A9), exactly one request 
 
 **Still open for a V5 PASS:** the killed run on a second idle profile. The Owner allowed the use of a second registered profile.
 
-**The try at 15:41 (UTC+7) on 2026-12-25 sent nothing: the second profile was not idle.** Its window ended at 08:37:27 UTC. At 08:39:06 and again at 08:42 its Gemini bucket showed fraction 1 and the reset time 13:37:27 UTC, which stood still, so the two-read rule said `Active`. The new window starts exactly where the old one ended. Whether a request at that moment started it, or the provider chains windows after heavy use, is not known. The first gate check at 15:41 ended in a read timeout; the reads after it worked.
+**The try at 15:41 (UTC+7) on 2026-12-25 sent nothing: the second profile was not idle.** Its window ended at 08:37:27 UTC. At 08:39:06 and again at 08:42 its Gemini bucket showed fraction 1 and the reset time 13:37:27 UTC, which stood still, so the two-read rule said `Active`. The new window starts exactly where the old one ended. Whether a request at that moment started it, or the provider chains windows after heavy use, was not known then; see the next try. The first gate check at 15:41 ended in a read timeout; the reads after it worked.
 
 This also shows, on a real account, a running window that is still full: its reset time stands still, as D60 assumes (the second residual risk of A9).
+
+**The try at 19:16 (UTC+7) on 2026-12-25, on the profile of the completed run, also sent nothing: it was `Active`.** The window of the completed run ended at 12:11:39 UTC. At 12:14:46 its Gemini bucket showed 100% and the reset time 17:11:39 UTC, exactly 5 h after the old end, and the gate check at 12:16 said `Active`. `Claude and GPT models` was still at 100% with no reset time.
+
+What the app's own five-minute samples show (read from a copy of its database):
+
+- The weekly quota of this profile was 97.47% both at 11:39 UTC, before the window ended, and at 12:14 UTC, after it. No use shows in the numbers around the change, so the new window most likely started without a request. The same happened on the other profile at 08:37:27 UTC. A request too small to move the numbers cannot be excluded.
+- The profile was used between about 10:15 and 11:39 UTC, not by the gate tool: its 5h value fell from 99.86% to 87.24% at the lowest. In both cases the window that ended had been used.
+- A chain does end: the other profile had a window to 20:25 (UTC+7) on 2026-12-24 and was idle at 08:48 the next morning. What ends it is not known. A window that nobody uses may be the last one; this is a guess.
+
+So "shortly after the window ends" is a poor time for the killed run. A better time is after a long pause, such as the morning before first use, when both profiles were idle on 2026-12-25. For the feature this is harmless: a chained window is `Active`, so wake has nothing to do.
 
 ## The first attempt, and the idle rule
 

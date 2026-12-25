@@ -30,6 +30,7 @@ Needs V3 PASS, and one opted-in account with an idle window for each run: one co
    - PASS: outcome `Done`, window active, `classifiedMs` ≤ 60000, the 5h use up by at most 1 point, `requests: 1`.
    - Record `exitCode` and `finalMessage` (length and first characters).
 4. **Owner's yes**, then the killed run on another idle account: add `-OwnerApproved -KilledRun`.
+   - Antigravity: do not plan it right after a used window ends. The next window has followed directly, twice (`V5-status.md`). Choose a time after a long pause.
    - PASS: `killed: true`, outcome `Unknown`.
    - Look at that account again after 30 minutes: did the provider start a window anyway? Record it either way.
 5. The "unit paused, no further request" half of the killed run is a rule of the application, not of the CLI. It is covered on fakes by `t34_03_11_*` and `t34_15_*`.
