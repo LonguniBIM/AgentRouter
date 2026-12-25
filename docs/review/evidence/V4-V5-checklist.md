@@ -1,6 +1,6 @@
 # Gates V3, V4 and V5 — checklist for the Owner
 
-**Status: V3 PASS on 2026-12-25 (`V3-result.md`); V4 PASS on 2026-12-25 (`V4-result.md`); V5 not run, see `V5-status.md`.** V3 is read-only. V4 and V5 send real requests: they use quota and start a 5-hour window. They run only after the Owner says yes in the session that runs them. Until they pass, `idle`, `wake`, `wakeCompletionSignal` and `wakeModel` in `crates/aq-providers/data/capability-matrix.json` stay as they are, and no build wakes anything.
+**Status: V3 PASS on 2026-12-25 (`V3-result.md`); V4 PASS on 2026-12-25 (`V4-result.md`); V5 completed run passes, killed run open, see `V5-status.md`.** V3 is read-only. V4 and V5 send real requests: they use quota and start a 5-hour window. They run only after the Owner says yes in the session that runs them. Until they pass, `idle`, `wake`, `wakeCompletionSignal` and `wakeModel` in `crates/aq-providers/data/capability-matrix.json` stay as they are, and no build wakes anything.
 
 Run everything from the repository root. Folder paths and results stay on this machine: the tools print no e-mail, account id or token, and the raw results go to `target\m6b\`, which is not committed.
 

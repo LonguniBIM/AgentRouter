@@ -1,6 +1,6 @@
-# AI Quota 5.9 — Progress
+# AI Quota 5.10 — Progress
 
-This file tracks progress against the approved **PLAN 5.9** (`docs/review/PLAN-AI-Quota-5.9-candidate.md`, SHA-256 `2D6D1A1B…3A66`) and **SPEC 5.9** (`A66BF15C…70FE`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24 and A7–A8 on 2026-12-25:
+This file tracks progress against the approved **PLAN 5.10** (`docs/review/PLAN-AI-Quota-5.10-candidate.md`, SHA-256 `4633C643…3EC8`) and **SPEC 5.10** (`904CBDFD…EEBA`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24 and A7–A9 on 2026-12-25:
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
 - A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
@@ -9,6 +9,7 @@ This file tracks progress against the approved **PLAN 5.9** (`docs/review/PLAN-A
 - A6, decisions D33–D38 from M5: `docs/review/AMD-20261224-16-A6-Approval.md`.
 - A7, decisions D39–D48 from M6a: `docs/review/AMD-20261225-17-A7-Approval.md`.
 - A8, decisions D49–D59 from M6b: `docs/review/AMD-20261225-18-A8-Approval.md`.
+- A9, the Antigravity idle rule D60 from V5: `docs/review/AMD-20261225-19-A9-Approval.md`.
 
 PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
@@ -90,9 +91,9 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - **Wake is off for every version in the shipped matrix**, and stays off until V4 and V5 pass and a completion signal and wake model are recorded.
   - **V3 PASS on real accounts (2026-12-25):** 4 of 4 idle windows recognized, 0 of 3 active windows called idle (`docs/review/evidence/V3-result.md`).
   - **V4 PASS (2026-12-25, codex 0.179.0, `gpt-6.2-sol`):** `docs/review/evidence/V4-result.md`. The matrix is not changed yet.
-  - **V5 not run:** the idle rule for Antigravity does not fit what agy 1.6.4 reports; nothing was sent (`docs/review/evidence/V5-status.md`). The Owner adopted **Q69** as **D60**; the code has the new rule, and amendment **A9** (SPEC/PLAN 5.10 candidates, `docs/review/AMD-20261225-19-A9-Antigravity-Idle.md`) waits for approval.
-  - **Open, needs the Owner:** approval of A9, then V5 (real requests, which use quota); and turning on Codex wake in the matrix. Scripts and steps: `docs/review/evidence/V4-V5-checklist.md`, `scripts/m6b/`.
-  - The Owner answered Q58–Q68 as **D49–D59** on 2026-12-25 (`docs/review/evidence/M6b-owner-decisions.md`), all as proposed. Amendment **A8** carries them into SPEC/PLAN 5.9 (`docs/review/AMD-20261225-18-A8-M6b-Decisions.md`); the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-18-A8-Approval.md`), so SPEC/PLAN 5.9 are authoritative.
+  - **V5 half done (2026-12-25, agy 1.6.4, `gemini-4-neon-low`):** the completed run passes; the killed run and the completion signal (**Q70**) are open, see `docs/review/evidence/V5-status.md`. The first attempt sent nothing, because the idle rule did not fit what agy reports; **Q69** became **D60**, amendment **A9** (SPEC/PLAN 5.10), **approved on 2026-12-25**.
+  - **Open, needs the Owner:** Q70 and the killed run of V5; and turning on Codex wake in the matrix.
+  - The Owner answered Q58–Q68 as **D49–D59** on 2026-12-25 (`docs/review/evidence/M6b-owner-decisions.md`), all as proposed. Amendment **A8** carries them into SPEC/PLAN 5.9 (`docs/review/AMD-20261225-18-A8-M6b-Decisions.md`); the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-18-A8-Approval.md`), so SPEC/PLAN 5.9 became authoritative (since replaced by 5.10, A9).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
   - **v0.1 (2026-12-24): released.** Exit criteria met (V9 by D30, design by A5). PR #3 merged as `aba0c74`; tag `v0.1.0` on that commit; GitHub release https://github.com/LonguniBIM/AgentRouter/releases/tag/v0.1.0 with `ai-quota-0.1.0-windows-x64.zip` (SHA-256 `98661d47…f988`; `aq-gui.exe` `7F75FEBB…`, `aq.exe` `C06AE772…`). The `RELEASE-NOTES.md` inside that zip was frozen with the tested package and still names SPEC/PLAN 5.5 and V9 as open; `docs/release/RELEASE-NOTES-0.1.md` is current.

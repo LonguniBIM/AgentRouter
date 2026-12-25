@@ -1,6 +1,27 @@
-# V5 · Antigravity wake (agy 1.6.4): NOT RUN YET
+# V5 · Antigravity wake (agy 1.6.4): completed run PASS, killed run and signal open
 
-2026-12-25. The Owner approved one request (`gemini-4-neon-low`) on one profile, provided it was confirmed idle. The gate tool did not confirm idle, so **nothing was sent**. Antigravity wake stays off.
+## The completed run (2026-12-25, 14:11 UTC+7)
+
+After the Owner approved the idle rule (D60, amendment A9), exactly one request was sent: `gemini-4-neon-low`, prompt `OK`, the arguments of SPEC §5.6 W6. The profile was confirmed idle by two reads right before.
+
+| | Before | After |
+|---|---|---|
+| Gemini 5h | 100%, reset time moving | 99%, resets 5 h 0 min 3 s after the send |
+| `Claude and GPT models` 5h | 100%, no reset time | the same |
+
+- Exit code 0 after 6.1 s; classified `Done` after 12.4 s; same login before and after.
+- A minute later the two-read rule called Gemini `Active`, with the same reset time (12:11:39 UTC).
+- **Cost:** about 1 point of the 5h window and about 1 point of the weekly quota.
+- **D57:** no `agy` process was left after the run (process list sampled every 0.7 s during it and read again after it). `--no-server` is not needed.
+- **The reply is free text**, not `OK`: 93 characters starting "Ready to plan. What task would you like me to research". The model answers the prompt `OK` as a conversation in plan mode.
+
+**Q70 (for the Owner).** The completion signal needs a recorded message format, and this reply has no fixed beginning. **Recommend:** record exit code 0 plus any non-empty message (`finalMessagePrefix: ""`) for agy 1.6.4. `done` still needs the reads to show a started window, so a wrong message alone cannot count as success. The remaining risk: an error printed as text with exit code 0 would be `ineffective` and turn wake off for the version. Alternative: change the request to `--output-format json` and check its status field, which needs an amendment and one more real request.
+
+**Still open for a V5 PASS:** Q70, and the killed run on a second idle profile.
+
+## The first attempt, and the idle rule
+
+2026-12-25, 13:46. The Owner approved one request (`gemini-4-neon-low`) on one profile, provided it was confirmed idle. The gate tool did not confirm idle, so **nothing was sent**. Antigravity wake stays off.
 
 **What was seen (read-only, agy 1.6.4).** The Gemini 5h bucket of the profile showed fraction 1 **with** a reset time, and that time moved with the clock:
 
@@ -17,6 +38,4 @@ The reset is always 5 h after the read, as for an unused Codex window. In the 06
 
 **Q69 (for the Owner).** How should an Antigravity 5h bucket with fraction 1 and a moving reset time be read? **Recommend:** use the Codex two-read rule when a reset time is present. Idle: fraction 1 on both reads, and the reset time moves with the clock. Active: fraction below 1, or a reset time that stands still. Fraction 1 without a reset time stays idle, and `disabled` stays never idle. Use the same test after a wake, so a moving reset time never counts as a started window. This needs amendment A9, a code change with tests in T27/T34, and then V5.
 
-**Answered (2026-12-25): adopted as D60.** With the new rule the gate tool confirmed the same profile as idle at 13:57 (UTC+7), read-only. V5 runs once amendment A9 is approved.
-
-**Also needed for V5:** a second idle profile for the killed run.
+**Answered (2026-12-25): adopted as D60.** With the new rule the gate tool confirmed the same profile as idle at 13:57 (UTC+7), read-only. The Owner approved amendment A9 the same day.
