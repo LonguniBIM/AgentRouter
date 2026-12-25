@@ -8,6 +8,7 @@ The Owner allowed one request on this profile at 20:28, after a read-only check 
 
 - `killed: true`, outcome `Unknown`, as the plan requires. Classified after 35.2 s; same login before and after.
 - Right after it the Gemini bucket was still full and its reset time still moved: no window had started. `Claude and GPT models` was untouched (100%, no reset time).
+- **31 minutes later (21:01 UTC+7, read-only) the profile was still idle:** Gemini 5h full with a reset time that moved, weekly quota unchanged at 97.47%, `Claude and GPT models` unchanged. The killed request started no window and used no visible quota. `Unknown` is still the right outcome, because the app cannot know this at the time.
 - No `agy` process was left (process list sampled every 0.4 s during the run and read again after it).
 - **The chained window went away by itself.** At 19:16 this bucket was `Active` with the fixed reset time 17:11:39 UTC. At 13:24:46 UTC (20:24) it was full with a reset time 5 h ahead that moved, and two reads at 20:28 said idle. So a full bucket with a fixed reset time can become idle again before that time. The two-read rule was right in each state, because it reads the present state only.
 
