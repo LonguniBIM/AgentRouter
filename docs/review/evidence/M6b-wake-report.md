@@ -65,7 +65,7 @@ The tests are in `crates/aq-app/tests/m6b_wake.rs` unless named otherwise.
 
 ## SPEC questions for the Owner (Q58–Q68)
 
-Each states what is implemented and a recommended answer. **Answered:** on 2026-12-25 the Owner took every recommendation, so Q58–Q68 are D49–D59 ([M6b-owner-decisions.md](M6b-owner-decisions.md)). Amendment A8 ([AMD-20261225-18](../AMD-20261225-18-A8-M6b-Decisions.md)) carries them into the SPEC/PLAN 5.9 candidates and waits for approval.
+Each states what is implemented and a recommended answer. **Answered:** on 2026-12-25 the Owner took every recommendation, so Q58–Q68 are D49–D59 ([M6b-owner-decisions.md](M6b-owner-decisions.md)). Amendment A8 ([AMD-20261225-18](../AMD-20261225-18-A8-M6b-Decisions.md)) carries them; the Owner approved it on 2026-12-25 ([approval record](../AMD-20261225-18-A8-Approval.md)).
 
 - **Q58. Does a wake opt-in lift the automation suspension?** D41 decided this for auto-switch only. Implemented: turning wake on clears `automation_suspended` in the same transaction, and never changes a gate. **Recommend:** adopt.
 - **Q59. Where does `bootId` come from?** The SPEC does not say. Implemented: the `BootId` counter Windows keeps in the registry (`…\Memory Management\PrefetchParameters`). When it cannot be read, nothing is sent and no gate reopens. **Recommend:** adopt.

@@ -2,7 +2,7 @@
 
 **Source.** The decisions below answer SPEC questions Q58–Q68 of the [M6b report](M6b-wake-report.md). The Owner gave them in the M6b session on 2026-12-25, after the code was committed (`f516f82`). The Owner's words were "Accept all", in answer to "Accept the recommended answers to Q58–Q68?". Those recommendations are restated here.
 
-SPEC 5.8 and PLAN 5.8 were not edited. Amendment A8 ([AMD-20261225-18](../AMD-20261225-18-A8-M6b-Decisions.md)) carries D49–D59 into the SPEC/PLAN 5.9 candidates, and needs its own approval. This answer does not approve A8, and it is not the yes that V4 and V5 need.
+SPEC 5.8 and PLAN 5.8 were not edited. Amendment A8 ([AMD-20261225-18](../AMD-20261225-18-A8-M6b-Decisions.md)) carries D49–D59 into SPEC/PLAN 5.9. The Owner approved it on 2026-12-25 ([approval record](../AMD-20261225-18-A8-Approval.md)), so SPEC/PLAN 5.9 are authoritative. Neither answer is the yes that V4 and V5 need.
 
 | Id | Question | Decision | State |
 |---|---|---|---|
