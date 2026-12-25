@@ -45,7 +45,7 @@ Not tried:
 
 ## Owner decisions
 
-The Owner was given Q73–Q75 with a recommendation for each. On 2026-12-25 the Owner approved all three, in Vietnamese; translated: "Approve all three, do D65 and draft A10". Amendment **A10** ([AMD-20261225-20](../AMD-20261225-20-A10-Shim-Packaging.md)) carries them into SPEC/PLAN 5.11, pending approval.
+The Owner was given Q73–Q75 with a recommendation for each. On 2026-12-25 the Owner approved all three, in Vietnamese; translated: "Approve all three, do D65 and draft A10". Amendment **A10** ([AMD-20261225-20](../AMD-20261225-20-A10-Shim-Packaging.md)) carries them into SPEC/PLAN 5.11; the Owner approved it on 2026-12-25 ([approval](../AMD-20261225-20-A10-Approval.md)).
 
 | Id | Question | Decision | State |
 |---|---|---|---|

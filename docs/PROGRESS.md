@@ -1,6 +1,6 @@
-# AI Quota 5.10 — Progress
+# AI Quota 5.11 — Progress
 
-This file tracks progress against the approved **PLAN 5.10** (`docs/review/PLAN-AI-Quota-5.10-candidate.md`, SHA-256 `4633C643…3EC8`) and **SPEC 5.10** (`904CBDFD…EEBA`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24 and A7–A9 on 2026-12-25:
+This file tracks progress against the approved **PLAN 5.11** (`docs/review/PLAN-AI-Quota-5.11-candidate.md`, SHA-256 `F2D8E6F1…E975`) and **SPEC 5.11** (`4230EBB7…25C5`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24 and A7–A10 on 2026-12-25:
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
 - A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
@@ -10,6 +10,7 @@ This file tracks progress against the approved **PLAN 5.10** (`docs/review/PLAN-
 - A7, decisions D39–D48 from M6a: `docs/review/AMD-20261225-17-A7-Approval.md`.
 - A8, decisions D49–D59 from M6b: `docs/review/AMD-20261225-18-A8-Approval.md`.
 - A9, the Antigravity idle rule D60 from V5: `docs/review/AMD-20261225-19-A9-Approval.md`.
+- A10, the shim package and the uninstaller, D65–D67 from D47: `docs/review/AMD-20261225-20-A10-Approval.md`.
 
 PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
@@ -86,9 +87,9 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
 
     Tests: `m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off` and `m6a_d42_admission_lock`.
   - **Window switches (D40), built on fakes (2026-12-25):** "Auto-switch" in the card menu of managed Codex accounts, the "Route `codex` through AI Quota" switch in a new Settings dialog (the same code as `aq shim`), the D56 auto-refresh note, and the shim target accent on its card (D64). See `docs/review/evidence/M6a-D40-window-switches.md`.
-  - **Shim packaging (D47), built on fakes (2026-12-25):** the package ships the shim as `codex.exe` (installed as `bin\codex.exe`, listed in `SHA256SUMS`); the installer never adds the PATH entry; the new `uninstall.cmd` runs `aq shim disable` before it deletes anything and keeps the data. The shim now reads `capability-overrides.json` (D51). The window's switch is available in an installed build. See `docs/review/evidence/D47-shim-packaging.md`; Q73–Q75 were answered as **D65–D67** (D65 is in code). Amendment **A10** (`docs/review/AMD-20261225-20-A10-Shim-Packaging.md`, SPEC/PLAN 5.11) is pending the Owner's approval.
+  - **Shim packaging (D47), built on fakes (2026-12-25):** the package ships the shim as `codex.exe` (installed as `bin\codex.exe`, listed in `SHA256SUMS`); the installer never adds the PATH entry; the new `uninstall.cmd` runs `aq shim disable` before it deletes anything and keeps the data. The shim now reads `capability-overrides.json` (D51). The window's switch is available in an installed build. See `docs/review/evidence/D47-shim-packaging.md`; Q73–Q75 were answered as **D65–D67** (D65 is in code). Amendment **A10** carries them into SPEC/PLAN 5.11; the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-20-A10-Approval.md`), so SPEC/PLAN 5.11 are authoritative.
   - T25 on the release package was failing before D47. Its two findings are fixed: a false positive in the rule, and the user name masked in `V6a-result.md`. `m8-e2e.ps1` now passes in full.
-  - Still to do: the Owner's approval of A10; in M8 (v0.2), the D67 round trip and release notes that name `bin\uninstall.cmd`. The opt-in cadence (D46) is built with M6b, see below.
+  - Still to do: in M8 (v0.2), the D67 round trip and release notes that name `bin\uninstall.cmd`. The opt-in cadence (D46) is built with M6b, see below.
 - [ ] **M6b · Wake** — the gates are V3–V5.
   - **Built and tested on fakes (2026-12-25), branch `claude/sharp-haslett-a769ca`:** T34 (all 19 cases), T35, T27 with D7, V3 on fakes and the D46 cadence pass in temporary data roots; `scripts/check.ps1` exits 0 (316 passed). See `docs/review/evidence/M6b-wake-report.md`.
   - **Wake is on in the shipped matrix for codex 0.179.0** (V3 and V4 PASS) **and agy 1.6.4** (V5 PASS), by **D62** (2026-12-25), and off for every other version. Each account still has to opt in, and only managed accounts can (SPEC §4.1, A2): the `Desktop` card and registered folders are never woken.
