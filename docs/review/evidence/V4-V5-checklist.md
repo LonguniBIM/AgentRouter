@@ -19,7 +19,7 @@ Run everything from the repository root. Folder paths and results stay on this m
 
 Needs V3 PASS, and one opted-in account with an idle window for each run: one completed run and one killed run.
 
-1. Choose the cheapest model that codex 0.179.0 lists (its model picker). The CLI lists no price, so this is the Owner's choice (Q61).
+1. Choose the cheapest model that codex 0.179.0 lists (its model picker). The CLI lists no price, so this is the Owner's choice (D52).
 2. Read-only run. It must say `idle: true` and show the request it would send:
 
    ```powershell
@@ -41,7 +41,7 @@ Needs a **managed profile** on an isolation-verified `agy` version (installed: 1
 1. Choose a light Gemini model from `agy models`.
 2. The same three commands as V4 with `-Gate V5 -Folder <profile>`: read-only, then `-OwnerApproved`, then `-OwnerApproved -KilledRun` on another idle profile.
 3. PASS for the completed run: outcome `Done`; the Gemini 5h bucket has a reset time; every other group's 5h bucket still has fraction 1 and no reset time; `sameLogin: true`.
-4. Also record whether `agy` left a shared server running after the child exited (Q66).
+4. Also record whether `agy` left a shared server running after the child exited (D57).
 
 ## After a PASS
 

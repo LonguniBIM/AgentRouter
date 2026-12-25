@@ -51,7 +51,7 @@ pub struct Entry {
     #[serde(default)]
     pub wake_completion_signal: Option<serde_json::Value>,
     /// The cheapest listed model at this version, recorded with the signal by V4/V5: the CLIs list
-    /// no price. Wake is off without it (Q61).
+    /// no price. Wake is off without it (D52).
     #[serde(default)]
     pub wake_model: Option<String>,
     #[serde(default)]

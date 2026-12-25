@@ -17,7 +17,7 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// The boot counter Windows keeps in the registry (`BootId`), readable by every user. `None` when
-/// it cannot be read: the caller must then not treat two ticks as comparable (Q59).
+/// it cannot be read: the caller must then not treat two ticks as comparable (D50).
 pub fn boot_id() -> Option<String> {
     let key = wide(
         r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters",

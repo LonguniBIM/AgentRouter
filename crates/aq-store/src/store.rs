@@ -506,7 +506,7 @@ impl Store {
     /// The wake opt-in of a unit (§5.6): a managed Codex account, or one model group of a managed
     /// Antigravity account. Turning it on creates the unit's gate if the group was not known when
     /// the account was added, and ends the automation suspension like [`Store::set_auto_switch`]
-    /// (§6.7 step 8; Q58). It never changes a gate: a suspended one needs
+    /// (§6.7 step 8; D49). It never changes a gate: a suspended one needs
     /// [`Store::reenable_wake`].
     pub fn set_wake(&self, id: &str, grp: &str, on: bool, now: i64) -> Result<()> {
         self.require_writer()?;
