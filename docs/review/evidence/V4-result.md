@@ -19,4 +19,4 @@ Request: `gpt-6.2-sol`, effort `low`, prompt `Reply OK`, the arguments of SPEC Â
 **Notes**
 - "The unit is paused, no further request" after a killed run is a rule of the application, covered on fakes by `t34_03_11_*` and `t34_15_*`. The gate tool sends once and stops.
 - The wake left acc2 at 0% used with a window running. The two-read rule called it `Active` a minute later. This closes the limit noted in `V3-result.md`: an active window that still shows 100% is not taken for idle.
-- **Pending:** a look at acc3 30 minutes after the kill, to see whether the provider started a window anyway.
+- **acc3 again, 32 minutes after the kill (14:19 UTC+7, read-only):** two reads said `Idle`, with 100% left. The request killed after 1 s started no window in this one case. That does not prove it never can, so the outcome stays `Unknown` and the unit stays paused.
