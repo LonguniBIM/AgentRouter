@@ -14,7 +14,7 @@ Request: `gpt-6.2-sol`, effort `low`, prompt `Reply OK`, the arguments of SPEC Â
 | Window active | yes, ends 5 h 0 min 4 s after the send | no, on the reads about 30 s later |
 | Outcome | `Done` | `Unknown` |
 
-**To record in the matrix row of codex 0.179.0** (not done; needs the Owner): `wakeCompletionSignal: { "exitCode": 0, "finalMessagePrefix": "OK" }`, `wakeModel: "gpt-6.2-sol"`.
+**To record in the matrix row of codex 0.179.0** (done, D62): `wakeCompletionSignal: { "exitCode": 0, "finalMessagePrefix": "OK" }`, `wakeModel: "gpt-6.2-sol"`.
 
 **Notes**
 - "The unit is paused, no further request" after a killed run is a rule of the application, covered on fakes by `t34_03_11_*` and `t34_15_*`. The gate tool sends once and stops.

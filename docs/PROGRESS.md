@@ -88,11 +88,11 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - Still to do: the window switches (D40) come with the v0.2 window work, the opt-in cadence (D46) with M6b (built, see below), and shim packaging (D47) with the v0.2 release.
 - [ ] **M6b · Wake** — the gates are V3–V5.
   - **Built and tested on fakes (2026-12-25), branch `claude/sharp-haslett-a769ca`:** T34 (all 19 cases), T35, T27 with D7, V3 on fakes and the D46 cadence pass in temporary data roots; `scripts/check.ps1` exits 0 (316 passed). See `docs/review/evidence/M6b-wake-report.md`.
-  - **Wake is off for every version in the shipped matrix**, and stays off until V4 and V5 pass and a completion signal and wake model are recorded.
+  - **Wake is on in the shipped matrix for codex 0.179.0** (V3 and V4 PASS; **D62**, 2026-12-25), and off for every other version. agy 1.6.4 follows when V5 passes. Each account still has to opt in.
   - **V3 PASS on real accounts (2026-12-25):** 4 of 4 idle windows recognized, 0 of 3 active windows called idle (`docs/review/evidence/V3-result.md`).
-  - **V4 PASS (2026-12-25, codex 0.179.0, `gpt-6.2-sol`):** `docs/review/evidence/V4-result.md`. The matrix is not changed yet.
+  - **V4 PASS (2026-12-25, codex 0.179.0, `gpt-6.2-sol`):** `docs/review/evidence/V4-result.md`. Recorded in the matrix (D62).
   - **V5 half done (2026-12-25, agy 1.6.4, `gemini-4-neon-low`):** the completed run passes; the completion signal is decided (**Q70** → **D61**); the killed run is open, see `docs/review/evidence/V5-status.md`. The first attempt sent nothing, because the idle rule did not fit what agy reports; **Q69** became **D60**, amendment **A9** (SPEC/PLAN 5.10), **approved on 2026-12-25**.
-  - **Open, needs the Owner:** the killed run of V5; and turning on Codex wake in the matrix.
+  - **Open, needs the Owner:** the killed run of V5 (allowed by the Owner, planned for 15:41 on 2026-12-25).
   - The Owner answered Q58–Q68 as **D49–D59** on 2026-12-25 (`docs/review/evidence/M6b-owner-decisions.md`), all as proposed. Amendment **A8** carries them into SPEC/PLAN 5.9 (`docs/review/AMD-20261225-18-A8-M6b-Decisions.md`); the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-18-A8-Approval.md`), so SPEC/PLAN 5.9 became authoritative (since replaced by 5.10, A9).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.

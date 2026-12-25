@@ -21,7 +21,7 @@ fn menu(h: &mut H, label: &str) {
     h.run();
 }
 
-/// The matrix V3 and V4 would leave.
+/// Wake on for codex 0.179.0, whatever the shipped matrix says.
 fn wake_on(s: &mut Snapshot) {
     let mut m = Matrix::builtin();
     for e in &mut m.entries {
@@ -45,8 +45,17 @@ fn paused(s: &mut Snapshot, reason: &str) {
 }
 
 #[test]
-fn m6b_no_wake_item_with_the_shipped_matrix() {
+fn m6b_the_wake_item_follows_the_matrix() {
+    // The shipped matrix: codex 0.179.0 passed V3 and V4 (D62).
     let (mut h, _b) = fixture(normal(), 1.0);
+    menu(&mut h, "acc2");
+    assert!(h.query_by_label("Turn wake on").is_some());
+    // The same version without wake.
+    let (mut h, _b) = fixture_with(normal(), 1.0, |s| {
+        let mut m = Matrix::builtin();
+        m.entries.iter_mut().for_each(|e| e.wake = false);
+        s.matrix = Arc::new(m);
+    });
     menu(&mut h, "acc2");
     assert!(h.query_by_label("Hide…").is_some());
     assert!(h.query_by_label_contains("wake").is_none());

@@ -2,7 +2,8 @@
 //! `disabled` part of T27 (D7), and V3 on fakes. Every CLI is a fake in a temporary data root.
 //! Wall clock, tick and the provider's clock are fake: hours pass at once.
 //!
-//! The matrix of these tests has a recorded completion signal; the shipped one has none.
+//! The matrix of these tests has a recorded completion signal for the fakes; `t34_19_*` also uses
+//! the shipped one.
 
 use aq_app::model::Unit;
 use aq_app::runtime::{Event, Runtime};
@@ -715,27 +716,45 @@ fn t34_18_the_loser_of_a_contended_claim_sends_nothing() {
 }
 
 #[test]
-fn t34_19_no_wake_without_a_signal_and_never_with_the_shipped_matrix() {
-    for shipped in [false, true] {
-        let mut r = Rig::with_signal(false);
-        if shipped {
-            r.lab.cfg.matrix = Arc::new(Matrix::builtin());
-        }
-        let c = r.codex(CX, 1, &codex_idle(1));
-        let g = r.agy(&agy_idle());
-        r.session();
-        assert!(r.rows().is_empty());
-        assert_eq!(sends(&c).len() + sends(&g).len(), 0);
-    }
+fn t34_19_no_wake_without_a_signal() {
+    let r = Rig::with_signal(false);
+    let c = r.codex(CX, 1, &codex_idle(1));
+    let g = r.agy(&agy_idle());
+    r.session();
+    assert!(r.rows().is_empty());
+    assert_eq!(sends(&c).len() + sends(&g).len(), 0);
+}
+
+/// The versions whose own gate passed on the real CLI: V4 (codex 0.179.0), D62.
+#[test]
+fn t34_19_the_shipped_matrix_wakes_only_versions_that_passed_their_gate() {
     let m = Matrix::builtin();
+    let on: Vec<_> = m
+        .entries
+        .iter()
+        .filter(|e| m.lookup(e.cli, &e.version).wake)
+        .map(|e| (e.cli, e.version.as_str(), e.wake_model.as_deref()))
+        .collect();
+    assert_eq!(on, [(Cli::Codex, "0.179.0", Some("gpt-6.2-sol"))]);
     for e in &m.entries {
-        assert!(
-            !e.wake && !m.lookup(e.cli, &e.version).wake,
-            "{}",
-            e.version
-        );
-        assert_eq!(e.signal(), None, "{}", e.version);
+        let wakes = m.lookup(e.cli, &e.version).wake;
+        assert_eq!((e.wake, e.signal().is_some()), (wakes, wakes));
     }
+
+    let mut r = Rig::new();
+    r.lab.cfg.matrix = Arc::new(m);
+    let mut idle = codex_idle(1);
+    idle["responses"]["model/list"] = json!({ "data": [
+        { "model": "gpt-6.2-sol", "supportedReasoningEfforts": [{ "reasoningEffort": "low" }] }
+    ]});
+    let c = r.codex(CX, 1, &idle);
+    let g = r.agy(&agy_idle());
+    r.session();
+    assert_eq!(r.rows(), ["done"]);
+    let s = sends(&c);
+    assert_eq!((s.len(), sends(&g).len()), (1, 0));
+    let args = s[0]["args"].as_array().unwrap();
+    assert!(args.windows(2).any(|w| w == ["--model", "gpt-6.2-sol"]));
 }
 
 #[test]
