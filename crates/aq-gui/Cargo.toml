@@ -23,6 +23,7 @@ tray-icon = { version = "0.29", default-features = false }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+aq-shim = { path = "../aq-shim" }
 aq-app = { workspace = true, features = ["testkit"] }
 egui_kittest = { version = "0.38", features = ["eframe", "snapshot", "wgpu"] }
 serde_json.workspace = true

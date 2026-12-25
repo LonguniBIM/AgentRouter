@@ -320,50 +320,26 @@ fn run_codex() -> i32 {
     launch::run(&launch::Context::from_env(), &tail, &launch::NoHooks)
 }
 
-/// The real `codex` version, if the capability matrix lists it (§5.7 "Real binary").
-fn matrix_version(cfg: &Config, path: &std::path::Path) -> Result<String, String> {
-    let out = std::process::Command::new(path)
-        .arg("--version")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|_| "could not run --version".to_string())?;
-    let v = aq_providers::version::parse_version(&String::from_utf8_lossy(&out.stdout))
-        .ok_or_else(|| "no version in its --version output".to_string())?;
-    match cfg.matrix.entry(aq_providers::capabilities::Cli::Codex, &v) {
-        Some(e) if e.read_verified => Ok(v),
-        Some(_) => Err(format!("version {v} is never wrapped")),
-        None => Err(format!("version {v} is not in the capability matrix")),
-    }
-}
-
 /// `aq shim enable | disable | status` (plain text, like `activate`). Changes the real User PATH.
 fn shim(cfg: &Config, args: &[String]) -> i32 {
-    use aq_shim::path_entry::Registry;
-    use aq_shim::setup;
-    let path = Registry::user_path();
+    use aq_app::shim;
     match args.first().map(String::as_str) {
-        Some("enable") if args.len() == 1 => {
-            let mut candidates: Vec<std::path::PathBuf> =
-                aq_shim::resolve::desktop_bundle().into_iter().collect();
-            candidates.extend(cfg.codex.clone());
-            candidates.dedup();
-            match setup::enable(&cfg.root, &candidates, |p| matrix_version(cfg, p), &path) {
-                Ok(e) => {
-                    println!(
-                        "Shim enabled: {} is first in the User PATH.",
-                        e.entry.display()
-                    );
-                    println!("Real codex: {} ({})", e.real.display(), e.version);
-                    println!("Open a new terminal for the change to take effect.");
-                    0
-                }
-                Err(e) => {
-                    eprintln!("Not enabled: {e}");
-                    ExitCode::Internal.code()
-                }
+        Some("enable") if args.len() == 1 => match shim::enable(cfg) {
+            Ok(e) => {
+                println!(
+                    "Shim enabled: {} is first in the User PATH.",
+                    e.entry.display()
+                );
+                println!("Real codex: {} ({})", e.real.display(), e.version);
+                println!("Open a new terminal for the change to take effect.");
+                0
             }
-        }
-        Some("disable") if args.len() == 1 => match setup::disable(&cfg.root, &path) {
+            Err(e) => {
+                eprintln!("Not enabled: {e}");
+                ExitCode::Internal.code()
+            }
+        },
+        Some("disable") if args.len() == 1 => match shim::disable(cfg) {
             Ok(c) => {
                 println!(
                     "{}",
@@ -381,7 +357,7 @@ fn shim(cfg: &Config, args: &[String]) -> i32 {
             }
         },
         Some("status") if args.len() == 1 => {
-            let s = setup::status(&cfg.root, &path);
+            let s = shim::status(cfg);
             println!("entry:        {}", s.entry.display());
             println!("first in PATH: {}", if s.first { "yes" } else { "no" });
             println!(

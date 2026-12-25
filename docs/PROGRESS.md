@@ -85,7 +85,8 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - the writer creates `admission.lock` when it opens (D42).
 
     Tests: `m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off` and `m6a_d42_admission_lock`.
-  - Still to do: the window switches (D40) come with the v0.2 window work, the opt-in cadence (D46) with M6b (built, see below), and shim packaging (D47) with the v0.2 release.
+  - **Window switches (D40), built on fakes (2026-12-25):** "Auto-switch" in the card menu of managed Codex accounts, the "Route `codex` through AI Quota" switch in a new Settings dialog (the same code as `aq shim`), and the D56 auto-refresh note. See `docs/review/evidence/M6a-D40-window-switches.md`.
+  - Still to do: shim packaging (D47) with the v0.2 release; until then the switch cannot be turned on in an installed build. The opt-in cadence (D46) is built with M6b, see below.
 - [ ] **M6b · Wake** — the gates are V3–V5.
   - **Built and tested on fakes (2026-12-25), branch `claude/sharp-haslett-a769ca`:** T34 (all 19 cases), T35, T27 with D7, V3 on fakes and the D46 cadence pass in temporary data roots; `scripts/check.ps1` exits 0 (316 passed). See `docs/review/evidence/M6b-wake-report.md`.
   - **Wake is on in the shipped matrix for codex 0.179.0** (V3 and V4 PASS) **and agy 1.6.4** (V5 PASS), by **D62** (2026-12-25), and off for every other version. Each account still has to opt in, and only managed accounts can (SPEC §4.1, A2): the `Desktop` card and registered folders are never woken.

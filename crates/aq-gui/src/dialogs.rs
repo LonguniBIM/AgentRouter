@@ -35,6 +35,8 @@ pub enum Dialog {
     Add {
         provider: Provider,
     },
+    /// The "Route `codex` through AI Quota" switch (D40).
+    Settings,
     /// §5.4.
     Relogin {
         id: String,
@@ -62,7 +64,10 @@ impl Dialog {
     /// §6.2: scheduling pauses during confirmation, Manage and Acknowledge. (A login pauses it
     /// in the engine.)
     pub fn pauses(&self) -> bool {
-        !matches!(self, Dialog::None | Dialog::Rename { .. })
+        !matches!(
+            self,
+            Dialog::None | Dialog::Rename { .. } | Dialog::Settings
+        )
     }
 }
 
@@ -70,6 +75,8 @@ enum Then {
     Stay,
     Close,
     Send(Cmd),
+    /// Sends it and leaves the dialog open.
+    Keep(Cmd),
     /// Another dialog replaces this one.
     Open(Dialog),
 }
@@ -127,6 +134,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             } => manage(app, ui, search, hidden_only),
             Dialog::Register { provider, path } => register(app, ui, *provider, path),
             Dialog::Add { provider } => add(ui, *provider),
+            Dialog::Settings => settings(app, ui),
             Dialog::Relogin { id, label } => relogin(ui, id, label),
             Dialog::Hide { id, label } => hide(ui, id, label),
             Dialog::Acknowledge { id, label } => acknowledge(ui, id, label),
@@ -141,6 +149,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let outside = r.should_close();
     match r.inner {
         Then::Send(c) => app.backend.send(c),
+        // Escape or a click outside in the same frame does not undo what was asked.
+        Then::Keep(c) => {
+            app.backend.send(c);
+            app.dialog = d;
+        }
         Then::Open(next) => app.dialog = next,
         Then::Close => {}
         Then::Stay if outside => {
@@ -151,6 +164,76 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         }
         Then::Stay => app.dialog = d,
     }
+}
+
+fn settings(app: &App, ui: &mut Ui) -> Then {
+    title(ui, "Settings");
+    let mut then = Then::Stay;
+    let view = app.snap.shim.as_ref();
+    let mut on = view.is_some_and(|v| v.status.present);
+    // Without the shim in this build there is nothing to turn on; turning off always works.
+    let usable = app.snap.writable()
+        && view.is_some_and(|v| !v.busy && (v.status.shim_present || v.status.present));
+    let toggle = ui.add_enabled(
+        usable,
+        egui::Checkbox::new(&mut on, "Route `codex` through AI Quota"),
+    );
+    if toggle.changed() {
+        then = Then::Keep(Cmd::ShimRoute(on));
+    }
+    ui.label(
+        RichText::new(
+            "Puts AI Quota first in your User PATH, so that `codex` in a new terminal uses the \
+             best account that has Auto-switch on. With none, it uses your own login.",
+        )
+        .small()
+        .color(theme::MUTED),
+    );
+    ui.add_space(8.0);
+    if let Some(v) = view {
+        let s = &v.status;
+        let yes = |b: bool| if b { "yes" } else { "no" };
+        let real = s
+            .real
+            .as_ref()
+            .map_or_else(|| "not set".into(), |p| p.display().to_string());
+        for line in [
+            format!("Entry: {}", s.entry.display()),
+            format!("First in PATH: {}", yes(s.first)),
+            format!("Shim present: {}", yes(s.shim_present)),
+            format!("Real codex: {real}"),
+        ] {
+            ui.label(RichText::new(line).small());
+        }
+        let amber = |ui: &mut Ui, t: &str| ui.label(RichText::new(t).color(theme::AMBER));
+        if s.present && !s.first {
+            amber(
+                ui,
+                "Another PATH entry comes first. Turn the switch off and on to move AI Quota to \
+                 the front.",
+            );
+        }
+        if !s.shim_present && !s.present {
+            amber(ui, "This installation does not include the shim yet.");
+        }
+        if v.busy {
+            ui.label("Working…");
+        }
+        match &v.last {
+            Some(Ok(t)) => {
+                ui.label(RichText::new(t).color(theme::GREEN));
+            }
+            Some(Err(e)) => {
+                ui.label(RichText::new(format!("Not changed: {e}")).color(theme::RED));
+            }
+            None => {}
+        }
+    }
+    ui.add_space(8.0);
+    if ui.button("Close").clicked() {
+        then = Then::Close;
+    }
+    then
 }
 
 fn rename(ui: &mut Ui, id: &str, label: &str, text: &mut String, first: &mut bool) -> Then {

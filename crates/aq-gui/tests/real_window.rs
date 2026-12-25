@@ -554,3 +554,75 @@ fn v2_by_hand() {
         }
     }
 }
+
+/// D40 in the real window: "Auto-switch" in the card menu and the Settings switch, clicked with
+/// the mouse. It runs the debug `aq-gui.exe`, where `AQ_TEST_PATH_FILE` stands for the User PATH:
+/// the real one is never touched. Screenshots `real-d40-*.png` show each step.
+#[test]
+#[ignore = "opens a window; D40"]
+fn d40_real_window_switches() {
+    // SAFETY: affects this test thread only.
+    unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let lab = Lab::new();
+    {
+        let (_w, store) = lab.writer();
+        for n in 1..=3 {
+            let c = Cx::new(n, (20.0, 3), (40.0, 90));
+            lab.managed_codex(&store, &c.id, &c.label, &c.identity(), &c.scenario());
+        }
+    }
+    let bin = lab.cfg.root.bin_dir();
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("codex.exe"), b"the shim").unwrap();
+    let path = lab.dir.join("user-path.txt");
+    std::fs::write(&path, r"C:\Tools").unwrap();
+    let mut g = Gui(Command::new(env!("CARGO_BIN_EXE_aq-gui"))
+        .envs(lab.env())
+        // No desktop bundle of this PC.
+        .env("LOCALAPPDATA", &lab.dir)
+        .env("AQ_TEST_PATH_FILE", &path)
+        .spawn()
+        .expect("aq-gui"));
+    let h = wait_window(&g);
+    wait_for("a first cycle", 30, || !cycles(&lab).is_empty());
+    std::thread::sleep(Duration::from_millis(500));
+    let opted = || {
+        let c = rusqlite::Connection::open_with_flags(
+            lab.cfg.root.state_db(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        c.query_row(
+            "SELECT count(*) FROM optin WHERE kind = 'auto_switch' AND enabled = 1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+
+    // The menu of the first card, then "Auto-switch".
+    click(h, 256.0, 192.0);
+    capture(h, "real-d40-1-menu.png");
+    click(h, 262.0, 344.0);
+    wait_for("the opt-in", 10, || opted() == 1);
+
+    // Settings, then the switch on.
+    click(h, 838.0, 109.0);
+    capture(h, "real-d40-2-settings.png");
+    let entry = bin.to_string_lossy().into_owned();
+    let text = || std::fs::read_to_string(&path).unwrap();
+    click(h, 286.0, 338.0);
+    wait_for("the entry", 20, || text() == format!(r"{entry};C:\Tools"));
+    std::thread::sleep(Duration::from_millis(500));
+    capture(h, "real-d40-3-on.png");
+
+    // And off again: the PATH is as it was.
+    click(h, 286.0, 320.0);
+    wait_for("the entry to go", 20, || text() == r"C:\Tools");
+    std::thread::sleep(Duration::from_millis(500));
+    capture(h, "real-d40-4-off.png");
+    post(h, WM_CLOSE, 0, 0);
+    wait_for("the window to close", 10, || {
+        matches!(g.0.try_wait(), Ok(Some(_)))
+    });
+}

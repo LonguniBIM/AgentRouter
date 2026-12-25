@@ -93,6 +93,18 @@ pub struct Snapshot {
     /// The last command that failed, in words.
     pub notice: Option<String>,
     pub quit: bool,
+    /// The shim switch of Settings (D40); `None` until read.
+    pub shim: Option<ShimView>,
+}
+
+/// What Settings shows about routing `codex` through AI Quota.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShimView {
+    pub status: aq_shim::setup::Status,
+    /// Enable or disable is running.
+    pub busy: bool,
+    /// What the last enable or disable said; `Err` = it did not happen.
+    pub last: Option<Result<String, String>>,
 }
 
 impl Snapshot {
@@ -133,6 +145,10 @@ pub enum Cmd {
     SetHidden(String, bool),
     /// The auto-switch opt-in of a managed Codex account (§4.1, §4.3).
     SetAutoSwitch(String, bool),
+    /// Read the shim's status again (`aq shim status`).
+    ShimStatus,
+    /// `aq shim enable` (true) or `disable` (false), from the Settings switch (D40).
+    ShimRoute(bool),
     /// The wake opt-in of a managed account (§5.6). For a suspended unit it does not lift the
     /// suspension: that is `ReenableWake`.
     SetWake(String, bool),
@@ -155,6 +171,22 @@ pub enum Cmd {
     LeaveBlockedRecovery(recovery::Leave),
     Choose(Choice),
     Quit,
+}
+
+/// The switch of Settings: what `aq shim enable | disable` do, and what to tell the user.
+fn route_codex(cfg: &Config, on: bool) -> Result<String, String> {
+    if on {
+        crate::shim::enable(cfg).map(|e| {
+            format!(
+                "On: `codex` {} now goes through AI Quota. Open a new terminal for it to take \
+                 effect.",
+                e.version
+            )
+        })
+    } else {
+        crate::shim::disable(cfg)
+            .map(|_| "Off: open a new terminal for it to take effect.".to_string())
+    }
 }
 
 /// Handle to the engine thread.
@@ -183,6 +215,7 @@ impl Engine {
             old_generations: HashMap::new(),
             notice: None,
             quit: false,
+            shim: None,
         };
         let shared = Arc::new(Mutex::new(Arc::new(first.clone())));
         let out = shared.clone();
@@ -562,6 +595,14 @@ impl Worker {
         self.post();
     }
 
+    fn shim_status(&mut self, last: Option<Result<String, String>>) {
+        self.snap.shim = Some(ShimView {
+            status: crate::shim::status(&self.cfg),
+            busy: false,
+            last,
+        });
+    }
+
     async fn normal(&mut self, store: Store, _writer: WriterLock) -> aq_store::Result<Next> {
         store.apply_restart_rules(now_epoch())?;
         // §5.4: an interrupted re-login left an unpromoted generation; promoted ones stay (§5.9).
@@ -577,6 +618,8 @@ impl Worker {
             }
         };
         let mut rt = Runtime::new(self.cfg.clone(), store, settings)?;
+        self.shim_status(None);
+        let (shim_tx, mut shim_rx) = mpsc::unbounded_channel::<Result<String, String>>();
         // The GUI coordinator is the routing writer (§4.3).
         rt.routing = true;
         let r = rt.route(rt.now());
@@ -636,6 +679,15 @@ impl Worker {
                                } else {
                                    rt.refresh_all(None);
                                }
+                           }
+                           Some(said) = shim_rx.recv() => {
+                               // Enable stored the real `codex` path: keep it in what is saved next.
+                               if let Ok(s) = Settings::load(&self.cfg.root) {
+                                   let mut mine = rt.settings.clone();
+                                   mine.real_codex_path = s.settings().real_codex_path;
+                                   rt.set_settings(mine);
+                               }
+                               self.shim_status(Some(said));
                            }
                            _ = redecide.tick() => {
                                let r = rt.route(rt.now());
@@ -720,7 +772,12 @@ impl Worker {
                                    }
                                    rt.refresh_all(p);
                                }
-                               Some(Cmd::Settings(s)) => {
+                               Some(Cmd::Settings(mut s)) => {
+                                   // The real `codex` path belongs to shim enable (§5.7), here or
+                                   // in `aq shim enable`: the window's copy may be older.
+                                   if let Ok(disk) = Settings::load(&self.cfg.root) {
+                                       s.real_codex_path = disk.settings().real_codex_path;
+                                   }
                                    let r = s.save(&self.cfg.root);
                                    self.note(r);
                                    rt.set_settings(*s);
@@ -739,6 +796,22 @@ impl Worker {
                                Some(Cmd::SetAutoSwitch(id, on)) => {
                                    let r = rt.set_auto_switch(&id, on);
                                    self.note(r);
+                               }
+                               Some(Cmd::ShimStatus) => {
+                                   let busy = self.snap.shim.as_ref().is_some_and(|s| s.busy);
+                                   if !busy {
+                                       self.shim_status(None);
+                                   }
+                               }
+                               Some(Cmd::ShimRoute(on)) => {
+                                   if let Some(v) = self.snap.shim.as_mut().filter(|v| !v.busy) {
+                                       (v.busy, v.last) = (true, None);
+                                       let (cfg, tx) = (rt.cfg.clone(), shim_tx.clone());
+                                       // Its own thread: enable runs `codex --version`.
+                                       std::thread::spawn(move || {
+                                           let _ = tx.send(route_codex(&cfg, on));
+                                       });
+                                   }
                                }
                                Some(Cmd::SetWake(id, on)) => {
                                    let r = rt.set_wake(&id, on);

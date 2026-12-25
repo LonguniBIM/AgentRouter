@@ -174,6 +174,8 @@ impl Lab {
         let cfg = Config {
             root: DataRoot::new(dir.join("AI-Quota")).unwrap(),
             codex: Some(codex),
+            desktop_codex: None,
+            user_path: Arc::new(aq_shim::path_entry::Memory::default()),
             agy: Some(agy.clone()),
             codex_home: dir.join("codex-home"),
             user_home: dir.join("home"),

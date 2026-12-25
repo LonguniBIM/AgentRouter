@@ -340,6 +340,7 @@ impl App {
                     };
                 }
             }
+            Action::AutoSwitch(on) => self.backend.send(Cmd::SetAutoSwitch(id.to_string(), on)),
             Action::Wake(on) => {
                 let paused = self.snap.model.units.iter().find_map(|u| {
                     let g = u.wake_gate.as_ref().filter(|_| u.unit == id)?;
@@ -651,6 +652,12 @@ impl App {
                 if r.clicked() {
                     self.refresh();
                 }
+                let r = ui.button("Settings…");
+                self.note("tabs", "Settings", &r);
+                if r.clicked() {
+                    self.backend.send(Cmd::ShimStatus);
+                    self.dialog = Dialog::Settings;
+                }
                 let isolated = self.snap.agy_isolated(&self.cfg);
                 let free = writable && matches!(self.snap.flow, Flow::Idle);
                 // Right to left: Refresh, then Manage, Register existing and Add (§2 tab row). On
@@ -858,6 +865,23 @@ impl App {
                     command: None,
                 });
             }
+        }
+        // D56: nothing is read on schedule, so the routing target lapses.
+        if tab == Provider::Codex
+            && !self.settings.auto_refresh
+            && s.model
+                .units
+                .iter()
+                .any(|u| u.opted_in_auto_switch && !u.hidden())
+        {
+            v.push(Banner {
+                color: theme::AMBER,
+                text: "Auto-switch needs auto-refresh. While it is off, `codex` goes back to its \
+                       own login."
+                    .into(),
+                button: None,
+                command: None,
+            });
         }
         if let Some(ver) = s.unsupported(&self.cfg, tab) {
             v.push(Banner {

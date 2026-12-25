@@ -33,6 +33,8 @@ pub enum Action {
     Relogin,
     /// §5.5, after a confirmation.
     Hide,
+    /// The auto-switch opt-in of a managed Codex account (§4.1; D40).
+    AutoSwitch(bool),
     /// The wake opt-in (§5.6). Turning a paused one on asks first (W8).
     Wake(bool),
 }
@@ -401,6 +403,16 @@ fn menu_button(
                 .clicked()
         {
             out.push(Action::Relogin);
+        }
+        if c.provider == Provider::Codex && c.kind == aq_core::model::ProfileKind::Managed {
+            let mut on = c.auto_switch;
+            if ui
+                .add_enabled(allow.writable, egui::Checkbox::new(&mut on, "Auto-switch"))
+                .on_hover_text("Let `codex` use this account when it is the best one")
+                .changed()
+            {
+                out.push(Action::AutoSwitch(on));
+            }
         }
         // Offered only where the version starts windows; turning it off is always possible.
         if let Some(w) = c.wake() {

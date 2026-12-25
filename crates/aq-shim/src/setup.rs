@@ -85,6 +85,8 @@ pub fn disable(root: &DataRoot, store: &dyn PathStore) -> Result<Change, String>
 pub struct Status {
     pub entry: PathBuf,
     pub first: bool,
+    /// The entry is in the PATH, first or not.
+    pub present: bool,
     pub shim_present: bool,
     pub real: Option<PathBuf>,
 }
@@ -93,6 +95,7 @@ pub fn status(root: &DataRoot, store: &dyn PathStore) -> Status {
     let entry = entry(root);
     Status {
         first: path_entry::is_first(store, &entry).unwrap_or(false),
+        present: path_entry::is_present(store, &entry).unwrap_or(false),
         shim_present: entry.join("codex.exe").is_file(),
         real: resolve::stored_real_codex(root.path()),
         entry,

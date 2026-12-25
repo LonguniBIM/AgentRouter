@@ -26,7 +26,7 @@ pub struct Value {
 }
 
 /// Where the PATH value lives.
-pub trait PathStore {
+pub trait PathStore: std::fmt::Debug {
     /// `Ok(None)` when the value does not exist.
     fn read(&self) -> std::io::Result<Option<Value>>;
     fn write(&self, v: &Value) -> std::io::Result<()>;
@@ -62,6 +62,14 @@ pub fn is_first(store: &dyn PathStore, entry: &Path) -> std::io::Result<bool> {
     Ok(store
         .read()?
         .is_some_and(|v| v.text.split(';').next().is_some_and(|f| same(f, &e))))
+}
+
+/// Whether `entry` is in the PATH at all.
+pub fn is_present(store: &dyn PathStore, entry: &Path) -> std::io::Result<bool> {
+    let e = entry.to_string_lossy();
+    Ok(store
+        .read()?
+        .is_some_and(|v| v.text.split(';').any(|f| same(f, &e))))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +140,26 @@ impl PathStore for Memory {
     fn write(&self, v: &Value) -> std::io::Result<()> {
         *self.0.lock().expect("memory") = Some(v.clone());
         Ok(())
+    }
+}
+
+/// A value kept in a file: debug builds only, so that the window and `aq` can be tried on fakes
+/// without touching the real User PATH.
+#[cfg(debug_assertions)]
+#[derive(Debug, Clone)]
+pub struct File(pub std::path::PathBuf);
+
+#[cfg(debug_assertions)]
+impl PathStore for File {
+    fn read(&self) -> std::io::Result<Option<Value>> {
+        match std::fs::read_to_string(&self.0) {
+            Ok(text) => Ok(Some(Value { text, expand: true })),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+    fn write(&self, v: &Value) -> std::io::Result<()> {
+        std::fs::write(&self.0, &v.text)
     }
 }
 

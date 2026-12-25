@@ -3,6 +3,7 @@
 
 use crate::clock::{Clock, SystemClock};
 use aq_providers::capabilities::{Cli, Matrix};
+use aq_shim::path_entry::PathStore;
 use aq_store::DataRoot;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,6 +14,10 @@ pub struct Config {
     pub root: DataRoot,
     /// `None` = the CLI was not found.
     pub codex: Option<PathBuf>,
+    /// The desktop bundle's `codex.exe`, the shim's first choice for the real one (§5.7, C06).
+    pub desktop_codex: Option<PathBuf>,
+    /// The User PATH the shim's entry goes into (§6.7).
+    pub user_path: Arc<dyn PathStore + Send + Sync>,
     pub agy: Option<PathBuf>,
     /// Default Codex login (`~/.codex`), read-only.
     pub codex_home: PathBuf,
@@ -42,6 +47,15 @@ fn on_path(exe: &str, skip_under: &Path) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+fn user_path() -> Arc<dyn PathStore + Send + Sync> {
+    // Debug builds only: a file stands for the User PATH when the window is tried on fakes.
+    #[cfg(debug_assertions)]
+    if let Some(f) = env_path("AQ_TEST_PATH_FILE") {
+        return Arc::new(aq_shim::path_entry::File(f));
+    }
+    Arc::new(aq_shim::path_entry::Registry::user_path())
+}
+
 impl Config {
     /// Paths of this user, with overrides for development and tests: `AQ_DATA_ROOT`,
     /// `AQ_CODEX_BIN`, `AQ_AGY_BIN`, `AQ_CODEX_HOME`, `AQ_USER_HOME`.
@@ -68,6 +82,8 @@ impl Config {
         let (matrix, _) = Matrix::builtin()
             .with_override_file(&root.capability_overrides(), env!("CARGO_PKG_VERSION"));
         Ok(Config {
+            desktop_codex: aq_shim::resolve::desktop_bundle(),
+            user_path: user_path(),
             codex_home: env_path("AQ_CODEX_HOME").unwrap_or_else(|| user_home.join(".codex")),
             root,
             codex: codex.filter(|p| p.is_file()),
