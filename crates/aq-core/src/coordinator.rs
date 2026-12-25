@@ -74,6 +74,54 @@ struct Slot {
     queued: bool,
     published: Option<PublishedUnitState>,
     last_attempt_at: Option<Epoch>,
+    /// The cadence the last attempt was published with: its TTL still follows from it.
+    last_interval_secs: i64,
+    /// A read right after this time: the unit's own reset (§6.2, D46).
+    read_at: Option<Epoch>,
+}
+
+/// The seconds after a reset at which the unit is read again.
+pub const AFTER_RESET_SECS: i64 = 1;
+const TARGET_LOW_SECS: i64 = 60;
+const TARGET_SECS: i64 = 5 * 60;
+const BACKGROUND_SECS: i64 = 15 * 60;
+const TARGET_LOW_BELOW: f64 = 25.0;
+
+/// `interval_u` (§6.2 Cadence, D46): the user's interval for every unit; with any auto-switch
+/// opt-in, the target 1 min while its 5h is below 25 % and 5 min otherwise, other units 15 min.
+pub fn cadence_secs(
+    user_secs: i64,
+    any_auto_switch: bool,
+    is_target: bool,
+    five_hour_remaining: Option<f64>,
+) -> i64 {
+    match (any_auto_switch, is_target) {
+        (false, _) => user_secs,
+        (true, false) => BACKGROUND_SECS,
+        (true, true) if five_hour_remaining.is_some_and(|r| r < TARGET_LOW_BELOW) => {
+            TARGET_LOW_SECS
+        }
+        (true, true) => TARGET_SECS,
+    }
+}
+
+impl Slot {
+    /// When the next scheduled read is due; `None` while hidden, queued or being read. After a
+    /// slower cadence was set, the first read still comes before the published row expires.
+    fn due_at(&self, now: Epoch) -> Option<Epoch> {
+        if self.hidden || self.queued || self.in_flight.is_some() {
+            return None;
+        }
+        // Never attempted, or the clock went backwards: now.
+        let Some(last) = self.last_attempt_at.filter(|l| *l <= now) else {
+            return Some(now);
+        };
+        let regular = last + self.interval_secs.min(2 * self.last_interval_secs);
+        Some(match self.read_at.filter(|r| *r > last) {
+            Some(r) => regular.min(r),
+            None => regular,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -121,6 +169,8 @@ impl Coordinator {
                 queued: false,
                 published,
                 last_attempt_at: None,
+                last_interval_secs: interval_secs,
+                read_at: None,
             },
         );
     }
@@ -130,6 +180,41 @@ impl Coordinator {
         if let Some(s) = self.slots.get_mut(unit) {
             s.interval_secs = interval_secs;
         }
+    }
+
+    pub fn interval(&self, unit: &str) -> Option<i64> {
+        self.slots.get(unit).map(|s| s.interval_secs)
+    }
+
+    /// The unit's own next reset; it is read [`AFTER_RESET_SECS`] after it. `None` = no extra read.
+    pub fn set_reset_at(&mut self, unit: &str, reset: Option<Epoch>) {
+        if let Some(s) = self.slots.get_mut(unit) {
+            s.read_at = reset.map(|r| r + AFTER_RESET_SECS);
+        }
+    }
+
+    pub fn last_attempt_at(&self, unit: &str) -> Option<Epoch> {
+        self.slots.get(unit).and_then(|s| s.last_attempt_at)
+    }
+
+    /// When the earliest scheduled read is due.
+    pub fn next_due(&self, now: Epoch) -> Option<Epoch> {
+        self.slots.values().filter_map(|s| s.due_at(now)).min()
+    }
+
+    /// Starts the reads whose cadence is due, and no others. Unlike [`Coordinator::tick`] it does
+    /// not time out reads in flight: a runtime whose adapters end by themselves publishes those.
+    pub fn refresh_due(&mut self, now: Epoch) -> Vec<ReadRequest> {
+        let due: Vec<String> = self
+            .slots
+            .iter()
+            .filter(|(_, s)| s.due_at(now).is_some_and(|d| d <= now))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for u in due {
+            self.enqueue(&u);
+        }
+        self.dispatch(now)
     }
 
     /// A structural catalog change (§6.2 revision guard): an account was added or removed. Reads in
@@ -301,6 +386,7 @@ impl Coordinator {
             return (Applied::DiscardedRevision, self.dispatch(now));
         }
         s.last_attempt_at = Some(now);
+        s.last_interval_secs = s.interval_secs;
         let ttl = freshness::ttl_seconds(s.interval_secs, timeout_secs(s.provider));
         let row = s.published.get_or_insert_with(PublishedUnitState::default);
         row.attempt_at = Some(now);

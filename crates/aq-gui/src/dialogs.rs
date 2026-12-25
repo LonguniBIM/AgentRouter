@@ -6,6 +6,7 @@ use crate::theme;
 use aq_app::engine::{Cmd, Flow, FlowKind, Mode};
 use aq_app::inventory::FlowError;
 use aq_core::model::{ProfileKind, Provider};
+use aq_core::wake::{SuspendReason, reenable_dialog_text, suspend_text};
 use aq_store::journal::{Branch, Choice, Classification, RStep};
 use aq_store::recovery::Leave;
 use eframe::egui::{self, Id, Key, Modal, RichText, ScrollArea, Ui};
@@ -47,6 +48,13 @@ pub enum Dialog {
     Acknowledge {
         id: String,
         label: String,
+    },
+    /// §5.6 W8: turning a paused wake on again. No is the default.
+    ResumeWake {
+        id: String,
+        label: String,
+        reason: SuspendReason,
+        first: bool,
     },
 }
 
@@ -122,6 +130,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             Dialog::Relogin { id, label } => relogin(ui, id, label),
             Dialog::Hide { id, label } => hide(ui, id, label),
             Dialog::Acknowledge { id, label } => acknowledge(ui, id, label),
+            Dialog::ResumeWake {
+                id,
+                label,
+                reason,
+                first,
+            } => resume_wake(ui, id, label, *reason, first),
         }
     });
     let outside = r.should_close();
@@ -129,7 +143,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         Then::Send(c) => app.backend.send(c),
         Then::Open(next) => app.dialog = next,
         Then::Close => {}
-        Then::Stay if outside => {}
+        Then::Stay if outside => {
+            // Closing the question is the default answer, and it is logged like it (W8).
+            if let Dialog::ResumeWake { id, .. } = d {
+                app.backend.send(Cmd::ReenableWake(id, false));
+            }
+        }
         Then::Stay => app.dialog = d,
     }
 }
@@ -322,6 +341,33 @@ fn relogin(ui: &mut Ui, id: &str, label: &str) -> Then {
         }
         if ui.button("Cancel").clicked() {
             then = Then::Close;
+        }
+    });
+    then
+}
+
+fn resume_wake(
+    ui: &mut Ui,
+    id: &str,
+    label: &str,
+    reason: SuspendReason,
+    first: &mut bool,
+) -> Then {
+    title(ui, &format!("Turn wake on again for {label}?"));
+    ui.label(format!("Wake paused: {}.", suspend_text(reason)));
+    ui.label(reenable_dialog_text(reason));
+    ui.add_space(8.0);
+    let mut then = Then::Stay;
+    ui.horizontal(|ui| {
+        let no = ui.button("No");
+        if std::mem::take(first) {
+            no.request_focus();
+        }
+        if no.clicked() {
+            then = Then::Send(Cmd::ReenableWake(id.to_string(), false));
+        }
+        if ui.button("Yes, turn wake on").clicked() {
+            then = Then::Send(Cmd::ReenableWake(id.to_string(), true));
         }
     });
     then

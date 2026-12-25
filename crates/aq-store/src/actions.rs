@@ -226,11 +226,13 @@ impl Store {
         )
     }
 
-    /// The gate row: (state, suspend_reason, attempt_id, window_end).
+    /// The gate row, with the dispatch time of its attempt.
     pub fn wake_gate(&self, unit: &str, grp: &str) -> Result<GateRow> {
         Ok(self.conn().query_row(
-            "SELECT state, suspend_reason, attempt_id, window_end FROM wake_gate
-             WHERE unit = ?1 AND grp = ?2",
+            "SELECT g.state, g.suspend_reason, g.attempt_id, g.window_end, g.dispatch_boot_id,
+                    g.dispatch_tick, a.dispatched_at
+             FROM wake_gate g LEFT JOIN action a ON a.id = g.attempt_id
+             WHERE g.unit = ?1 AND g.grp = ?2",
             params![unit, grp],
             |r| {
                 Ok(GateRow {
@@ -238,6 +240,9 @@ impl Store {
                     suspend_reason: r.get(1)?,
                     attempt_id: r.get(2)?,
                     window_end: r.get(3)?,
+                    dispatch_boot_id: r.get(4)?,
+                    dispatch_tick: r.get::<_, Option<i64>>(5)?.map(|t| t as u64),
+                    dispatched_at: r.get(6)?,
                 })
             },
         )?)
@@ -443,6 +448,10 @@ pub struct GateRow {
     pub suspend_reason: Option<String>,
     pub attempt_id: Option<String>,
     pub window_end: Option<i64>,
+    pub dispatch_boot_id: Option<String>,
+    /// `GetTickCount64` at the send boundary, in milliseconds.
+    pub dispatch_tick: Option<u64>,
+    pub dispatched_at: Option<i64>,
 }
 
 fn gate_suspend(tx: &Transaction<'_>, id: &str, reason: &str, now: i64) -> Result<()> {

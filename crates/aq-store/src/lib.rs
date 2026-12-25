@@ -56,6 +56,16 @@ pub fn default_root() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("AI-Quota"))
 }
 
+/// A new unique action id (`wake-…`).
+pub fn new_action_id(kind: &str) -> String {
+    // 96 random bits: the log hides words of 32 characters or more, and an attempt must be
+    // traceable there.
+    format!(
+        "{kind}-{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..24]
+    )
+}
+
 /// Wall clock in Unix seconds. Production code passes it in; tests pass fixed values.
 pub fn now_epoch() -> i64 {
     std::time::SystemTime::now()

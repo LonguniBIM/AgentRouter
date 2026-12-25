@@ -8,10 +8,84 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// The provider's clock: the real one plus the seconds in `<exe>.clock`, which a test with a fake
+/// clock writes.
 pub fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+    let offset = std::env::current_exe()
+        .ok()
+        .and_then(|e| std::fs::read_to_string(e.with_extension("clock")).ok())
+        .and_then(|t| t.trim().parse::<i64>().ok())
+        .unwrap_or(0);
+    offset
+        + SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// `YYYY-MM-DDThh:mm:ssZ`.
+pub fn rfc3339(t: i64) -> String {
+    let (days, s) = (t.div_euclid(86_400), t.rem_euclid(86_400));
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (
+        doy - (153 * mp + 2) / 5 + 1,
+        if mp < 10 { mp + 3 } else { mp - 9 },
+    );
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        s / 3600,
+        s / 60 % 60,
+        s % 60
+    )
+}
+
+/// One scripted wake request (`codex exec`, `agy -p`). The scenario's `wake`:
+/// `{ms, exit, message, hang, after}`. `after` replaces top-level keys of the scenario file before
+/// the reply, i.e. the provider counted the request; `$wake+N` in it becomes a fixed epoch second
+/// and `$wakeIso+N` a fixed RFC 3339 time. Returns the message; default `OK`, exit 0.
+pub fn wake(
+    dir: Option<&Path>,
+    scenario_file: &str,
+    log_name: &str,
+    args: &[String],
+    scenario: &Value,
+) -> (String, i32) {
+    let cwd_empty = std::env::current_dir()
+        .and_then(std::fs::read_dir)
+        .is_ok_and(|mut d| d.next().is_none());
+    log(
+        dir,
+        log_name,
+        serde_json::json!({ "event": "wake", "args": args, "cwdEmpty": cwd_empty }),
+    );
+    let w = scenario.get("wake").cloned().unwrap_or(Value::Null);
+    std::thread::sleep(Duration::from_millis(
+        w.get("ms").and_then(Value::as_u64).unwrap_or(0),
+    ));
+    if let (Some(Value::Object(after)), Some(d)) = (w.get("after"), dir)
+        && let Value::Object(mut s) = scenario.clone()
+    {
+        for (k, v) in after {
+            s.insert(k.clone(), expand_as(v, now_secs(), "$wake"));
+        }
+        let _ = std::fs::write(d.join(scenario_file), Value::Object(s).to_string());
+    }
+    if w.get("hang").and_then(Value::as_bool) == Some(true) {
+        hang();
+    }
+    (
+        w.get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("OK")
+            .to_string(),
+        w.get("exit").and_then(Value::as_i64).unwrap_or(0) as i32,
+    )
 }
 
 pub fn now_ms() -> u128 {
@@ -83,22 +157,37 @@ pub fn log(dir: Option<&Path>, name: &str, mut event: Value) {
     }
 }
 
-/// Replaces string values `$now`, `$now+N`, `$now-N` with integer epoch seconds.
+/// Replaces string values `$now`, `$now+N`, `$now-N` with integer epoch seconds, and `$nowIso±N`
+/// with RFC 3339 text.
 pub fn expand(v: &Value, now: i64) -> Value {
+    expand_as(v, now, "$now")
+}
+
+fn expand_as(v: &Value, now: i64, name: &str) -> Value {
     match v {
-        Value::String(s) if s.starts_with("$now") => {
-            let rest = &s[4..];
+        Value::String(s) if s.starts_with(name) => {
+            let rest = &s[name.len()..];
+            let (iso, rest) = match rest.strip_prefix("Iso") {
+                Some(r) => (true, r),
+                None => (false, rest),
+            };
             let off = if rest.is_empty() {
                 Some(0)
             } else {
                 rest.parse::<i64>().ok()
             };
-            off.map_or_else(|| v.clone(), |o| Value::from(now + o))
+            match off {
+                None => v.clone(),
+                Some(o) if iso => Value::from(rfc3339(now + o)),
+                Some(o) => Value::from(now + o),
+            }
         }
-        Value::Array(a) => Value::Array(a.iter().map(|x| expand(x, now)).collect()),
-        Value::Object(m) => {
-            Value::Object(m.iter().map(|(k, x)| (k.clone(), expand(x, now))).collect())
-        }
+        Value::Array(a) => Value::Array(a.iter().map(|x| expand_as(x, now, name)).collect()),
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, x)| (k.clone(), expand_as(x, now, name)))
+                .collect(),
+        ),
         _ => v.clone(),
     }
 }

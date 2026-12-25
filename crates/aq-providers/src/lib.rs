@@ -9,15 +9,18 @@
 //! - [`job`]: the kill-on-close Job Object every child runs in.
 //! - [`refresh`]: drives the `aq-core` refresh coordinator with these adapters.
 //! - [`idle`]: two-read idle confirmation through the adapters (§3.1, §3.2).
+//! - [`wake`]: the one wake request of each CLI and its outcome reads (§5.6 W5, W6).
+//! - [`clock`]: wall, boot id, tick and local hour (§5.6 W7).
 //! - [`sanitize`], [`fixtures`]: V1 fixture sanitization and the fixture → golden mapping.
 //!
 //! Reads are read-only: the Codex client refuses every method outside
 //! [`codex::READ_ONLY_METHODS`], and an `agy` read only runs `--version`, `usage --json` and
 //! `login --status`. The interactive `login` of each CLI runs only in Add and Re-login (SPEC §5.3,
-//! §5.4), in a new profile folder.
+//! §5.4), in a new profile folder, and the wake request only inside an admission (§5.6 W6).
 
 pub mod agy;
 pub mod capabilities;
+pub mod clock;
 pub mod codex;
 pub mod fixtures;
 pub mod idle;
@@ -26,6 +29,7 @@ pub mod refresh;
 pub mod sanitize;
 pub mod time;
 pub mod version;
+pub mod wake;
 
 use aq_core::freshness::AttemptStatus;
 use std::fmt;
@@ -55,6 +59,21 @@ pub enum ReadError {
 }
 
 impl ReadError {
+    /// The kind only, for the log: a CLI's own message can name folders of this PC.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            ReadError::Timeout => "timeout",
+            ReadError::Cancelled => "cancelled",
+            ReadError::Spawn(_) => "spawn",
+            ReadError::Provider(_) => "provider",
+            ReadError::Malformed(_) => "malformed",
+            ReadError::Auth(_) => "auth",
+            ReadError::Refused(_) => "refused",
+            ReadError::IsolationUnverified(_) => "isolation_unverified",
+            ReadError::IdentityChanged => "identity_changed",
+        }
+    }
+
     pub fn attempt_status(&self) -> AttemptStatus {
         match self {
             ReadError::Timeout => AttemptStatus::Timeout,

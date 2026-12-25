@@ -182,6 +182,7 @@ pub fn mark_dispatched(
 /// Recorded completion signal of one CLI version (W2): exit code 0 plus a non-empty final
 /// assistant message in the recorded format.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CompletionSignal {
     pub exit_code: i32,
     /// Prefix the final message must start with ("" = any non-empty message).
@@ -362,6 +363,18 @@ pub fn clock_drift(a: &Instant, b: &Instant) -> Option<i64> {
     let wall = b.wall - a.wall;
     let tick = (b.tick_ms as i64 - a.tick_ms as i64) / 1000;
     Some(wall - tick)
+}
+
+/// What the card shows after "Wake paused: " (W8).
+pub fn suspend_text(reason: SuspendReason) -> &'static str {
+    match reason {
+        SuspendReason::UnresolvedOutcome => "outcome unknown",
+        SuspendReason::Ineffective => "no window started",
+        SuspendReason::ProviderContradiction => "idle too soon",
+        SuspendReason::RecoveryIncomplete
+        | SuspendReason::RecoveryInFlight
+        | SuspendReason::RecoveryReconfirm => "state recovered",
+    }
 }
 
 /// Dialog text for W8 re-enable, per reason.

@@ -1,6 +1,7 @@
 //! Where everything is: the data root, the CLIs, the default logins. Tests replace every path;
 //! production reads them from the environment.
 
+use crate::clock::{Clock, SystemClock};
 use aq_providers::capabilities::{Cli, Matrix};
 use aq_store::DataRoot;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,9 @@ pub struct Config {
     pub agy_timeout: Duration,
     /// Login timeout (§5.3).
     pub login_timeout: Duration,
+    /// Hard timeout of a wake request (§5.6 W6 step 4).
+    pub wake_timeout: Duration,
+    pub clock: Arc<dyn Clock>,
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -59,16 +63,22 @@ impl Config {
         let agy = env_path("AQ_AGY_BIN").or_else(|| {
             first_file(vec![local.join(r"agy\bin\agy.exe")]).or_else(|| on_path("agy.exe", &root))
         });
+        let root = DataRoot::new(root)?;
+        // §6.3: local overrides, so that every process sees the same capabilities.
+        let (matrix, _) = Matrix::builtin()
+            .with_override_file(&root.capability_overrides(), env!("CARGO_PKG_VERSION"));
         Ok(Config {
             codex_home: env_path("AQ_CODEX_HOME").unwrap_or_else(|| user_home.join(".codex")),
-            root: DataRoot::new(root)?,
+            root,
             codex: codex.filter(|p| p.is_file()),
             agy: agy.filter(|p| p.is_file()),
             user_home,
-            matrix: Arc::new(Matrix::builtin()),
+            matrix: Arc::new(matrix),
             codex_timeout: aq_providers::codex::TIMEOUT,
             agy_timeout: aq_providers::agy::TIMEOUT,
             login_timeout: Duration::from_secs(300),
+            wake_timeout: aq_providers::wake::TIMEOUT,
+            clock: Arc::new(SystemClock),
         })
     }
 

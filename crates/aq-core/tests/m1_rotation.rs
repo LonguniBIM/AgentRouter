@@ -65,6 +65,7 @@ fn t27_idle_two_read_rule() {
         generation: 1,
         remaining_fraction: 1.0,
         has_reset_time: false,
+        disabled: false,
     };
     assert_eq!(agy_idle(None, &a), IdleVerdict::PossiblyIdle);
     assert_eq!(agy_idle(Some(&a), &a), IdleVerdict::Idle);
@@ -82,6 +83,14 @@ fn t27_idle_two_read_rule() {
         agy_idle(Some(&a), &AgyIdleRead { generation: 2, ..a }),
         IdleVerdict::NoDecision
     );
+    // A1 (D7): a `disabled` bucket at 1.0 without `reset_time`, twice, is never idle, and it does
+    // not count as the first of two idle reads either.
+    let off = AgyIdleRead {
+        disabled: true,
+        ..a
+    };
+    assert_eq!(agy_idle(Some(&off), &off), IdleVerdict::Active);
+    assert_eq!(agy_idle(Some(&off), &a), IdleVerdict::PossiblyIdle);
 }
 
 // ---------------------------------------------------------------- T28

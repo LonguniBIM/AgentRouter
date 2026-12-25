@@ -5,7 +5,9 @@
 //! attempt to turn one on. A version that is not in the matrix is read-only if parsing succeeds,
 //! with a banner (`supported == false`), and has no other capability.
 
+use aq_core::wake::CompletionSignal;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// The data file compiled into this build.
 pub const BUILTIN_MATRIX: &str = include_str!("../data/capability-matrix.json");
@@ -48,6 +50,10 @@ pub struct Entry {
     /// §5.6 W2, recorded by V4/V5. Without it wake is off for the version.
     #[serde(default)]
     pub wake_completion_signal: Option<serde_json::Value>,
+    /// The cheapest listed model at this version, recorded with the signal by V4/V5: the CLIs list
+    /// no price. Wake is off without it (Q61).
+    #[serde(default)]
+    pub wake_model: Option<String>,
     #[serde(default)]
     pub gates: serde_json::Value,
     #[serde(default)]
@@ -61,6 +67,13 @@ pub struct Matrix {
     #[serde(default)]
     pub source: String,
     pub entries: Vec<Entry>,
+}
+
+impl Entry {
+    /// The recorded signal; one that does not parse counts as not recorded.
+    pub fn signal(&self) -> Option<CompletionSignal> {
+        serde_json::from_value(self.wake_completion_signal.clone()?).ok()
+    }
 }
 
 /// What a read of `cli` at `version` may do.
@@ -92,8 +105,8 @@ impl Capabilities {
 }
 
 /// One override row: every listed capability set to `false` is turned off. `true` is ignored.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct OverrideEntry {
     pub cli: Option<Cli>,
     pub version: String,
@@ -102,12 +115,33 @@ pub struct OverrideEntry {
     pub shim_wraps: Option<bool>,
     pub reset: Option<bool>,
     pub login_isolation: Option<LoginIsolation>,
+    /// Set on a row the app wrote itself: it counts only for this build ("until the next build's
+    /// matrix", §5.6 W5). A row without it always counts.
+    pub build: Option<String>,
+    pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Override {
     #[serde(default)]
     pub entries: Vec<OverrideEntry>,
+}
+
+impl Override {
+    /// The file, or no rows when there is none.
+    pub fn load(path: &Path) -> Result<Override, String> {
+        match std::fs::read(path) {
+            Ok(b) => serde_json::from_slice(&b).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Override::default()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    pub fn for_build(mut self, build: &str) -> Override {
+        self.entries
+            .retain(|e| e.build.as_deref().is_none_or(|b| b == build));
+        self
+    }
 }
 
 impl Matrix {
@@ -127,7 +161,7 @@ impl Matrix {
     fn normalized(mut self) -> Self {
         for e in &mut self.entries {
             e.reset_replay_supported = false;
-            if e.wake_completion_signal.is_none() {
+            if e.signal().is_none() || e.wake_model.as_deref().is_none_or(str::is_empty) {
                 e.wake = false;
             }
             if !e.read || !e.read_verified {
@@ -164,6 +198,30 @@ impl Matrix {
                 reset: e.reset,
                 reset_replay_supported: false,
             },
+        }
+    }
+
+    /// Wake and idle off for every version: a local override that cannot be read (fail closed).
+    pub fn close_automation(&mut self) {
+        for e in &mut self.entries {
+            e.idle = false;
+            e.wake = false;
+        }
+    }
+
+    /// This matrix with the override file at `path` applied for `build`. A file that is there but
+    /// cannot be read closes wake and idle, and the reason is returned.
+    pub fn with_override_file(&self, path: &Path, build: &str) -> (Matrix, Option<String>) {
+        let mut m = self.clone();
+        match Override::load(path) {
+            Ok(o) => {
+                m.apply_override(&o.for_build(build));
+                (m, None)
+            }
+            Err(e) => {
+                m.close_automation();
+                (m, Some(e))
+            }
         }
     }
 

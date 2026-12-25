@@ -39,8 +39,17 @@ pub const TIMEOUT: Duration = Duration::from_secs(20);
 pub struct AgyGroup {
     pub name: String,
     pub windows: AgyGroupWindows,
-    /// The raw 5h bucket for the idle rule (§3.2): (`remaining_fraction`, has `reset_time`).
-    pub five_hour_raw: Option<(f64, bool)>,
+    /// The raw 5h bucket for the idle rule (§3.2).
+    pub five_hour_raw: Option<AgyRawFiveHour>,
+}
+
+/// The raw 5h bucket: what the idle rule and the `disabled` note need (§3.2, D7).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AgyRawFiveHour {
+    pub remaining_fraction: f64,
+    pub has_reset_time: bool,
+    /// `"disabled": true`; the value is shown with a note and never counts as idle.
+    pub disabled: bool,
 }
 
 impl AgyGroup {
@@ -52,12 +61,17 @@ impl AgyGroup {
     }
 
     pub fn idle_read(&self, generation: u32) -> Option<AgyIdleRead> {
-        self.five_hour_raw
-            .map(|(remaining_fraction, has_reset_time)| AgyIdleRead {
-                generation,
-                remaining_fraction,
-                has_reset_time,
-            })
+        self.five_hour_raw.map(|r| AgyIdleRead {
+            generation,
+            remaining_fraction: r.remaining_fraction,
+            has_reset_time: r.has_reset_time,
+            disabled: r.disabled,
+        })
+    }
+
+    /// The provider marks the 5h bucket `disabled` (D7).
+    pub fn five_hour_disabled(&self) -> bool {
+        self.five_hour_raw.is_some_and(|r| r.disabled)
     }
 }
 
@@ -136,17 +150,20 @@ pub fn map_usage(stdout: &str) -> Result<Vec<AgyGroup>, ReadError> {
                 .iter()
                 .filter(|b| b.get("window").and_then(Value::as_str) == Some("5h"))
                 .collect();
-            let five_hour_raw = match fives.as_slice() {
-                [b] => b
-                    .get("remaining_fraction")
-                    .and_then(Value::as_f64)
-                    .map(|f| {
-                        let has_reset =
-                            !matches!(reset_raw(b.get("reset_time")), Raw::Missing | Raw::Null);
-                        (f, has_reset)
-                    }),
-                _ => None,
-            };
+            let five_hour_raw =
+                match fives.as_slice() {
+                    [b] => b.get("remaining_fraction").and_then(Value::as_f64).map(
+                        |remaining_fraction| AgyRawFiveHour {
+                            remaining_fraction,
+                            has_reset_time: !matches!(
+                                reset_raw(b.get("reset_time")),
+                                Raw::Missing | Raw::Null
+                            ),
+                            disabled: b.get("disabled").and_then(Value::as_bool) == Some(true),
+                        },
+                    ),
+                    _ => None,
+                };
             AgyGroup {
                 name,
                 windows: agy_group_windows(&raw),
@@ -234,7 +251,17 @@ impl AgyObservation {
                     "remaining": win.remaining,
                     "resetsAt": win.resets_at.map(aq_core::contract::rfc3339),
                 })).collect::<Vec<_>>(),
-                "fiveHourRaw": g.five_hour_raw.map(|(f, r)| json!({ "remainingFraction": f, "hasResetTime": r })),
+                "fiveHourRaw": g.five_hour_raw.map(|r| {
+                    let mut v = json!({
+                        "remainingFraction": r.remaining_fraction,
+                        "hasResetTime": r.has_reset_time,
+                    });
+                    // Only when set, so a fixture without the flag keeps its golden.
+                    if r.disabled {
+                        v["disabled"] = json!(true);
+                    }
+                    v
+                }),
             })).collect::<Vec<_>>(),
         })
     }
@@ -365,7 +392,7 @@ pub struct AgyReader {
     pub matrix: Arc<Matrix>,
 }
 
-async fn run(
+pub(crate) async fn run(
     binary: &Path,
     kind: &AgyRun,
     args: &[&str],

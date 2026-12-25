@@ -25,7 +25,13 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 /// The only requests this build sends (§3.1). Everything else is refused before it is written.
-pub const READ_ONLY_METHODS: [&str; 3] = ["initialize", "account/read", "account/rateLimits/read"];
+/// `model/list` is asked only before a wake (§5.6 W6 step 4).
+pub const READ_ONLY_METHODS: [&str; 4] = [
+    "initialize",
+    "account/read",
+    "account/rateLimits/read",
+    "model/list",
+];
 /// The only notification this build sends.
 pub const INITIALIZED: &str = "initialized";
 /// Per-unit read timeout (§6.2).
@@ -541,9 +547,9 @@ impl Session {
             .await
     }
 
-    /// `initialize`, `initialized`, `account/read`, `account/rateLimits/read`.
-    pub async fn read_all(&mut self) -> Result<CodexRawRead, ReadError> {
-        let initialize = self
+    /// `initialize` and the `initialized` notification.
+    pub async fn initialize(&mut self) -> Result<Value, ReadError> {
+        let r = self
             .call(
                 "initialize",
                 json!({
@@ -553,6 +559,12 @@ impl Session {
             )
             .await?;
         self.notify_initialized().await?;
+        Ok(r)
+    }
+
+    /// `initialize`, `initialized`, `account/read`, `account/rateLimits/read`.
+    pub async fn read_all(&mut self) -> Result<CodexRawRead, ReadError> {
+        let initialize = self.initialize().await?;
         let account = self
             .call("account/read", json!({ "refreshToken": false }))
             .await?;

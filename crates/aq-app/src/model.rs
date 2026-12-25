@@ -7,6 +7,7 @@ use aq_core::freshness::{self, AttemptStatus, FreshnessContext, PublishedUnitSta
 use aq_core::learning::{self, Estimate, SamplePair};
 use aq_core::model::{Epoch, ProfileKind, Provider, ResetCredits, Restrictions, UnitView, Window};
 use aq_providers::capabilities::Cli;
+use aq_store::actions::GateRow;
 use aq_store::store::{AccountRow, Gates};
 use aq_store::unit_state::UnitRow;
 use aq_store::{Result, Store};
@@ -30,6 +31,8 @@ pub struct Info {
     pub credits: Option<ResetCredits>,
     /// Two consecutive reads confirmed the 5h window idle (§3.1, §3.2).
     pub idle: bool,
+    /// The provider marks the 5h bucket `disabled` (D7): the value is shown with a note.
+    pub five_hour_disabled: bool,
 }
 
 pub fn provider_name(p: Provider) -> &'static str {
@@ -68,6 +71,8 @@ pub struct Unit {
     pub k: Estimate,
     pub opted_in_auto_switch: bool,
     pub opted_in_wake: bool,
+    /// The wake gate of a unit that can be woken (§5.6 W3).
+    pub wake_gate: Option<GateRow>,
 }
 
 impl Unit {
@@ -194,6 +199,9 @@ impl Model {
                 k: learning::learn_k(&p, now),
                 opted_in_auto_switch: opt("auto_switch"),
                 opted_in_wake: opt("wake"),
+                wake_gate: account
+                    .filter(|a| a.kind == "managed" && grp == crate::wake::group(provider))
+                    .and_then(|_| store.wake_gate(unit, grp).ok()),
                 info,
             });
             pooled.entry(provider).or_default().extend(p);

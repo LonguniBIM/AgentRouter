@@ -9,6 +9,7 @@ use aq_core::freshness::{AttemptStatus, StaleReason};
 use aq_core::model::{Epoch, FieldState, ProfileKind, Provider, Settings, UnitView, Window};
 use aq_core::ranking::{self, Recommendation};
 use aq_core::runway::Runway;
+use aq_core::wake::{SuspendReason, suspend_text};
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -108,6 +109,23 @@ pub enum Tone {
     Bad,
 }
 
+/// Wake as a card shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WakeState {
+    pub opted_in: bool,
+    /// Why it is paused (W8), until the user turns it on again.
+    pub paused: Option<SuspendReason>,
+}
+
+impl Section {
+    /// "Wake paused: <reason>" (W8), for a unit the user wants woken.
+    pub fn wake_note(&self) -> Option<String> {
+        let w = self.wake.filter(|w| w.opted_in)?;
+        w.paused
+            .map(|r| format!("Wake paused: {}", suspend_text(r)))
+    }
+}
+
 /// One rotation unit of a card.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Section {
@@ -118,6 +136,10 @@ pub struct Section {
     pub attempt: Option<AttemptStatus>,
     pub observed_at: Option<Epoch>,
     pub idle: bool,
+    /// The provider marks the 5h bucket `disabled` (D7): shown as a note, never idle.
+    pub five_hour_disabled: bool,
+    /// The wake opt-in and gate of a unit that can be woken (§5.6).
+    pub wake: Option<WakeState>,
     pub status: String,
     pub tone: Tone,
 }
@@ -148,6 +170,11 @@ pub struct Card {
 impl Card {
     pub fn focused(&self) -> &Section {
         &self.sections[self.focus]
+    }
+
+    /// The unit of this card that can be woken: the account, or its Gemini group (OD-2).
+    pub fn wake(&self) -> Option<WakeState> {
+        self.sections.iter().find_map(|s| s.wake)
     }
 
     fn windows(&self) -> impl Iterator<Item = &Window> {
@@ -355,6 +382,11 @@ fn cards(
             attempt: u.attempt_status(),
             observed_at: u.row.as_ref().and_then(|r| r.observed_at),
             idle: u.info.idle,
+            five_hour_disabled: u.info.five_hour_disabled,
+            wake: u.wake_gate.as_ref().map(|g| WakeState {
+                opted_in: u.opted_in_wake,
+                paused: crate::wake::paused_reason(g),
+            }),
             status,
             tone,
             view,

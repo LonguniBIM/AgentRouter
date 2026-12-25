@@ -65,14 +65,16 @@ pub struct AgyIdleRead {
     /// Fraction remaining as reported (1 = full).
     pub remaining_fraction: f64,
     pub has_reset_time: bool,
+    /// The bucket carries `"disabled": true` (§3.2 A1, D7).
+    pub disabled: bool,
 }
 
 fn agy_unstarted(r: &AgyIdleRead) -> bool {
-    r.remaining_fraction == 1.0 && !r.has_reset_time
+    !r.disabled && r.remaining_fraction == 1.0 && !r.has_reset_time
 }
 
 /// Antigravity rule: `remaining_fraction == 1` and no `reset_time` on two consecutive reads in
-/// the same generation.
+/// the same generation. A `disabled` bucket is never idle (D7).
 pub fn agy_idle(previous: Option<&AgyIdleRead>, current: &AgyIdleRead) -> IdleVerdict {
     if !agy_unstarted(current) {
         return IdleVerdict::Active;

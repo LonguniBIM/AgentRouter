@@ -2,13 +2,14 @@
 //! Nothing here touches `%LOCALAPPDATA%\AI-Quota`, `~/.codex` or the real `USERPROFILE`. Every
 //! account is invented (`example.invalid`).
 
+use crate::clock::{Clock, Sleep};
 use crate::config::Config;
 use crate::model::Info;
 use crate::runtime::now_epoch;
 use aq_core::freshness::{BinaryId, UnitValues};
 use aq_core::model::{ResetCredits, Restrictions, Window};
 use aq_core::validity::agy_key;
-use aq_providers::capabilities::Matrix;
+use aq_providers::capabilities::{Cli, Matrix};
 use aq_store::lock::WriterLock;
 use aq_store::settings::Settings;
 use aq_store::store::NewAccount;
@@ -16,7 +17,7 @@ use aq_store::unit_state::Attempt;
 use aq_store::{BUILD_SCHEMA, DataRoot, OpenOutcome, Store};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const CODEX_OK: &str = "codex-cli 0.179.0";
@@ -44,6 +45,103 @@ fn fakes() -> &'static PathBuf {
             .map_or_else(|| workspace_root().join("target"), PathBuf::from)
             .join("debug")
     })
+}
+
+/// Fake time for a lab (SPEC §5.6 W7, PLAN T34): wall and tick are separate, waiting takes no
+/// real time, and the fakes' provider clock follows the real passage of time but not a wall clock
+/// that somebody sets.
+#[derive(Debug, Clone)]
+pub struct TestClock(Arc<ClockInner>);
+
+#[derive(Debug)]
+struct ClockInner {
+    st: Mutex<ClockState>,
+    started: Instant,
+    /// `<exe>.clock` of each fake.
+    provider: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+struct ClockState {
+    /// Seconds that passed besides the real ones.
+    passed: i64,
+    /// Seconds the wall clock was set forward (or back).
+    skew: i64,
+    boot: u32,
+    /// Tick at the start of this boot, relative to the time passed.
+    tick_base_ms: i64,
+    hour: Option<u8>,
+    /// Real time a wait takes before the clocks move: with several accounts, long enough for the
+    /// reads already running to end in the time they started in.
+    real_wait: Duration,
+}
+
+impl TestClock {
+    fn ms(&self, st: &ClockState) -> i64 {
+        self.0.started.elapsed().as_millis() as i64 + st.passed * 1000
+    }
+    /// Time passes: both clocks and the provider's move.
+    pub fn advance(&self, secs: i64) {
+        let mut st = self.0.st.lock().unwrap();
+        st.passed += secs;
+        for f in &self.0.provider {
+            // Replaced, not rewritten: a fake may be reading it.
+            let tmp = f.with_extension("clock-new");
+            std::fs::write(&tmp, st.passed.to_string()).unwrap();
+            for _ in 0..50 {
+                if std::fs::rename(&tmp, f).is_ok() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+    /// Somebody sets the wall clock; nothing else moves.
+    pub fn jump_wall(&self, secs: i64) {
+        self.0.st.lock().unwrap().skew += secs;
+    }
+    pub fn reboot(&self) {
+        let mut st = self.0.st.lock().unwrap();
+        st.boot += 1;
+        st.tick_base_ms = self.ms(&st);
+    }
+    pub fn set_hour(&self, h: Option<u8>) {
+        self.0.st.lock().unwrap().hour = h;
+    }
+    pub fn set_real_wait(&self, d: Duration) {
+        self.0.st.lock().unwrap().real_wait = d;
+    }
+    pub fn now(&self) -> i64 {
+        self.instant().wall
+    }
+}
+
+impl Clock for TestClock {
+    fn instant(&self) -> aq_core::wake::Instant {
+        let st = self.0.st.lock().unwrap();
+        aq_core::wake::Instant {
+            wall: now_epoch() + st.passed + st.skew,
+            boot_id: format!("test-boot-{}", st.boot),
+            tick_ms: (self.ms(&st) - st.tick_base_ms).max(0) as u64,
+        }
+    }
+    fn local_hour(&self, _: i64) -> Option<u8> {
+        self.0.st.lock().unwrap().hour
+    }
+    fn sleep(&self, d: Duration) -> Sleep {
+        // Counted from the first poll, like a real timer that is awaited at once.
+        let c = self.clone();
+        Box::pin(async move {
+            let (until, real) = {
+                let st = c.0.st.lock().unwrap();
+                (c.ms(&st) + d.as_millis() as i64, st.real_wait)
+            };
+            tokio::time::sleep(real).await;
+            // Waits that overlap end together, as real ones do.
+            let left = until - c.ms(&c.0.st.lock().unwrap());
+            c.advance((left.max(0) + 999) / 1000);
+        })
+    }
 }
 
 pub struct Lab {
@@ -83,6 +181,8 @@ impl Lab {
             codex_timeout: Duration::from_secs(15),
             agy_timeout: Duration::from_secs(20),
             login_timeout: Duration::from_secs(20),
+            wake_timeout: Duration::from_secs(10),
+            clock: Arc::new(crate::clock::SystemClock),
         };
         std::fs::write(
             agy.with_extension("default-store"),
@@ -103,6 +203,52 @@ impl Lab {
             &json!({ "email": null }),
         );
         lab
+    }
+
+    /// Replaces the lab's clock with fake time.
+    pub fn fake_clock(&mut self) -> TestClock {
+        let exes = [&self.cfg.codex, &self.cfg.agy];
+        let c = TestClock(Arc::new(ClockInner {
+            st: Mutex::new(ClockState {
+                passed: 0,
+                skew: 0,
+                boot: 1,
+                tick_base_ms: -1_000_000,
+                hour: Some(12),
+                real_wait: Duration::ZERO,
+            }),
+            started: Instant::now(),
+            provider: exes
+                .into_iter()
+                .flatten()
+                .map(|e| e.with_extension("clock"))
+                .collect(),
+        }));
+        self.cfg.clock = Arc::new(c.clone());
+        c
+    }
+
+    /// The matrix as V3–V5 would leave it, for the fakes only: idle and wake on, a recorded
+    /// completion signal and model for codex 0.179.0 and agy 1.6.3. `signal: false` leaves the
+    /// signal out.
+    pub fn wake_matrix(&mut self, signal: bool) {
+        let mut m = Matrix::builtin();
+        for (cli, version, model) in [
+            (Cli::Codex, "0.179.0", "fake-mini"),
+            (Cli::Agy, AGY_ISOLATED, "fake-light"),
+        ] {
+            let e = m
+                .entries
+                .iter_mut()
+                .find(|e| e.cli == cli && e.version == version)
+                .expect("matrix row");
+            e.idle = true;
+            e.wake = signal;
+            e.wake_model = Some(model.into());
+            e.wake_completion_signal =
+                signal.then(|| json!({ "exitCode": 0, "finalMessagePrefix": "OK" }));
+        }
+        self.cfg.matrix = Arc::new(m);
     }
 
     pub fn write(&self, dir: &Path, name: &str, v: &Value) {

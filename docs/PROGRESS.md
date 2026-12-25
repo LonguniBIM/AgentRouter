@@ -83,8 +83,12 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - the writer creates `admission.lock` when it opens (D42).
 
     Tests: `m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off` and `m6a_d42_admission_lock`.
-  - Still to do: the window switches (D40) come with the v0.2 window work, the opt-in cadence (D46) with M6b, and shim packaging (D47) with the v0.2 release.
-- [ ] **M6b · Wake** — the gates are V3–V5. W2 must bind to the finished terminal reply, and an inconclusive follow-up read must suspend the unit. Implement D7 here: a disabled `agy` bucket is never idle. V5 and T35 run on `agy` 1.6.3 with a managed profile (OD-8).
+  - Still to do: the window switches (D40) come with the v0.2 window work, the opt-in cadence (D46) with M6b (built, see below), and shim packaging (D47) with the v0.2 release.
+- [ ] **M6b · Wake** — the gates are V3–V5.
+  - **Built and tested on fakes (2026-12-25), branch `claude/sharp-haslett-a769ca`:** T34 (all 19 cases), T35, T27 with D7, V3 on fakes and the D46 cadence pass in temporary data roots; `scripts/check.ps1` exits 0 (316 passed). See `docs/review/evidence/M6b-wake-report.md`.
+  - **Wake is off for every version in the shipped matrix**, and stays off until V3–V5 pass and a completion signal and wake model are recorded.
+  - **Open, needs the Owner:** V3 on real accounts (read-only), V4 and V5 (real requests, which use quota). Scripts and steps: `docs/review/evidence/V4-V5-checklist.md`, `scripts/m6b/`.
+  - **Open, needs the Owner:** SPEC questions Q58–Q68, with recommended answers in the report. Decisions continue at D49; the next amendment is A8.
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
   - **v0.1 (2026-12-24): released.** Exit criteria met (V9 by D30, design by A5). PR #3 merged as `aba0c74`; tag `v0.1.0` on that commit; GitHub release https://github.com/LonguniBIM/AgentRouter/releases/tag/v0.1.0 with `ai-quota-0.1.0-windows-x64.zip` (SHA-256 `98661d47…f988`; `aq-gui.exe` `7F75FEBB…`, `aq.exe` `C06AE772…`). The `RELEASE-NOTES.md` inside that zip was frozen with the tested package and still names SPEC/PLAN 5.5 and V9 as open; `docs/release/RELEASE-NOTES-0.1.md` is current.

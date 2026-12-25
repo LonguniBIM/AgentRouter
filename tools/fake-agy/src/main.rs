@@ -18,6 +18,7 @@
 //! `{email, ms, exit, stdout, stderr}`; `email` **replaces** the login of the active store.
 //!
 //! More keys:
+//! - `wake`: what `agy -p` does (see `common::wake`). `$nowIso+N` in `usage` is a sliding time.
 //! - `email` may be a sequence, advanced by each `login --status` (an identity switch mid-read).
 //! - `<exe>.leak` next to the binary: an e-mail that every isolated store without a login of its
 //!   own reports as signed in (a folder that is not empty before Add, T56 `PROFILE`).
@@ -221,7 +222,7 @@ fn main() {
             } else {
                 let doc = scenario
                     .get("usage")
-                    .map(|u| pick_sequence(u, invocation))
+                    .map(|u| expand(&pick_sequence(u, invocation), now_secs()))
                     .unwrap_or_else(default_usage);
                 println!("{doc}");
             }
@@ -231,6 +232,11 @@ fn main() {
                     .and_then(Value::as_i64)
                     .unwrap_or(0) as i32,
             );
+        }
+        ["-p", ..] => {
+            let (message, exit) = wake(dir, "fake-agy.json", LOG, &args, &scenario);
+            println!("{message}");
+            std::process::exit(exit);
         }
         _ => {
             eprintln!("fake-agy: unsupported arguments {args:?}");

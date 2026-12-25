@@ -10,6 +10,7 @@
 //! - `latency`: `{"dist": "fixed", "ms"}` or `{"dist": "lognormal", "p50Ms", "p95Ms", "seed"}`.
 //!   `latencyOn`: the one method that is delayed (default: every call).
 //! - `notifications`: sent after `initialize` (unknown ones included).
+//! - `wake`: what `codex exec` does (see `common::wake`).
 //! - `spawnChild`: start a sleeping grandchild (for Job Object tests).
 //! - `login` (interactive, for Add): follows `<exe>.login.json` next to the binary:
 //!   `{ms, exit, stderr, scenario}`; `scenario` becomes this `CODEX_HOME`'s `fake-codex.json`, and
@@ -41,6 +42,16 @@ fn default_responses() -> Value {
             "requiresOpenaiAuth": true,
             "workspaceRouting": { "chatgptAccountId": "acct-0001", "backendOrigin": "https://chatgpt.com", "accountRoutingOverride": "NO_CONSTRAINT" }
         },
+        "model/list": { "data": [
+            { "id": "fake-large", "model": "fake-large", "hidden": false, "isDefault": true,
+              "displayName": "Large", "description": "", "defaultReasoningEffort": "medium",
+              "supportedReasoningEfforts": [{ "reasoningEffort": "medium", "description": "" }] },
+            { "id": "fake-mini", "model": "fake-mini", "hidden": false, "isDefault": false,
+              "displayName": "Mini", "description": "", "defaultReasoningEffort": "medium",
+              "supportedReasoningEfforts": [
+                  { "reasoningEffort": "medium", "description": "" },
+                  { "reasoningEffort": "low", "description": "" }] }
+        ], "nextCursor": null },
         "account/rateLimits/read": {
             "ordinaryUsageAllowed": true,
             "rateLimits": {
@@ -70,6 +81,18 @@ fn main() {
         }
         Some("app-server") => app_server(dir, &scenario),
         Some("login") => login(home.as_deref()),
+        Some("exec") => {
+            let (message, exit) = wake(dir, "fake-codex.json", LOG, &args, &scenario);
+            let out = args
+                .iter()
+                .position(|a| a == "--output-last-message")
+                .and_then(|i| args.get(i + 1));
+            if let Some(f) = out.filter(|_| !message.is_empty()) {
+                let _ = std::fs::write(f, &message);
+            }
+            println!("{message}");
+            std::process::exit(exit);
+        }
         Some("__sleep") => hang(),
         other => {
             log(dir, LOG, json!({ "event": "unsupported", "args": args }));
