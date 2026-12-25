@@ -19,7 +19,11 @@ After the Owner approved the idle rule (D60, amendment A9), exactly one request 
 
 **Answered (2026-12-25): accepted as recommended, D61.** To record in the matrix row of agy 1.6.4 after a V5 PASS: `wakeCompletionSignal: { "exitCode": 0, "finalMessagePrefix": "" }`, `wakeModel: "gemini-4-neon-low"`.
 
-**Still open for a V5 PASS:** the killed run on a second idle profile. The Owner allowed the use of a second registered profile; the run is planned for 15:41 (UTC+7) on 2026-12-25, only if that profile is idle then.
+**Still open for a V5 PASS:** the killed run on a second idle profile. The Owner allowed the use of a second registered profile.
+
+**The try at 15:41 (UTC+7) on 2026-12-25 sent nothing: the second profile was not idle.** Its window ended at 08:37:27 UTC. At 08:39:06 and again at 08:42 its Gemini bucket showed fraction 1 and the reset time 13:37:27 UTC, which stood still, so the two-read rule said `Active`. The new window starts exactly where the old one ended. Whether a request at that moment started it, or the provider chains windows after heavy use, is not known. The first gate check at 15:41 ended in a read timeout; the reads after it worked.
+
+This also shows, on a real account, a running window that is still full: its reset time stands still, as D60 assumes (the second residual risk of A9).
 
 ## The first attempt, and the idle rule
 
