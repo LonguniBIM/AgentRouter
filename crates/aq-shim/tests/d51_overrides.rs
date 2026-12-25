@@ -1,7 +1,7 @@
 //! D51 in the shim (SPEC §6.3, §5.7): the shim applies `capability-overrides.json` from its data
 //! root before the §4.3 contract. A row only turns `shimWraps` off; a row the app wrote counts only
 //! for the build that wrote it; a file that cannot be read turns idle and wake off, as in the app,
-//! and leaves `shimWraps` as the matrix says. Each test uses its own temporary data root.
+//! and `shimWraps` too, so the launch passes through (D65). Each test uses its own temporary data root.
 
 mod common;
 
@@ -105,13 +105,18 @@ fn d51_an_app_row_counts_only_for_its_own_build() {
 }
 
 #[test]
-fn d51_an_unreadable_file_turns_idle_and_wake_off_but_not_the_shim() {
+fn d65_an_unreadable_file_turns_idle_wake_and_the_shim_off() {
     let lab = Lab::routed();
     std::fs::write(lab.root.capability_overrides(), b"{ not json").unwrap();
     let m = lab.ctx().effective_matrix(&lab.root);
     let caps = m.lookup(aq_shim::capabilities::Cli::Codex, "0.179.0");
-    assert!(!caps.idle && !caps.wake, "fail closed for automation");
-    assert!(caps.shim_wraps);
+    assert!(!caps.idle && !caps.wake, "fail closed for automation (D51)");
+    assert!(!caps.shim_wraps, "fail closed for the shim (D65)");
+    let p = lab.plan_at(&lab.ctx(), now(), &NoHooks);
+    assert_eq!(p.why, Why::Contract(PassReason::VersionNotWrapped));
+    assert_eq!(p.codex_home, None);
+    // Readable again: routed again.
+    std::fs::write(lab.root.capability_overrides(), b"{\"entries\": []}").unwrap();
     assert_eq!(why(&lab), Why::Target);
 }
 

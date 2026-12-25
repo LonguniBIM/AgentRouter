@@ -14,14 +14,14 @@ Date: 2026-12-25. Base: `main` at `85d57e9`. SPEC/PLAN 5.10 (SPEC §5.7, §6.3, 
   5. It keeps the accounts, logins, settings and backups in the data root, and says so. It asks before it starts; `-Yes` skips the question.
 
   `cmd.exe` reads a batch file while it runs it, and `uninstall.cmd` lives in the folder it deletes. So it first copies itself and `install.ps1` to a new `%TEMP%\ai-quota-uninstall-*` folder and continues from there. That copy deletes its own folder when it ends, and only a folder with that name.
-- **D51 in the shim** (`aq_shim::launch`): each launch applies `capability-overrides.json` from the data root before the §4.3 contract, through the same `Matrix::with_override_file` the app uses. A row can only turn `shimWraps` off, and a row the app wrote counts only for its own build. A file that cannot be read turns idle and wake off, as D51 says, and leaves `shimWraps` as the matrix has it (**Q73**). The shim still writes nothing.
+- **D51 in the shim** (`aq_shim::launch`): each launch applies `capability-overrides.json` from the data root before the §4.3 contract, through the same `Matrix::with_override_file` the app uses. A row can only turn `shimWraps` off, and a row the app wrote counts only for its own build. A file that cannot be read turns idle and wake off, as D51 says, and `shimWraps` too, so the launch passes through (**D65**, below). The shim still writes nothing.
 - **The window's switch (D40)** needed no code change: it is enabled when `<root>\bin\codex.exe` exists, which an installed build now has. `aq shim status` from the installed `bin\` reports `shim present: yes`.
 
 ## Tests
 
 | T-id | Test | Result |
 |---|---|---|
-| D51 | `aq-shim/tests/d51_overrides.rs` (9 tests: no file, a row turns it off, a row without `cli`, unrelated rows, never turns on, own-build rows only, unreadable file, read at each launch, the shim program itself passes through) | Pass |
+| D51, D65 | `aq-shim/tests/d51_overrides.rs` (9 tests: no file, a row turns it off, a row without `cli`, unrelated rows, never turns on, own-build rows only, an unreadable file means pass-through (D65), read at each launch, the shim program itself passes through) | Pass |
 | T36 (D47) | `aq-cli/tests/d47_install_uninstall.rs`: a package built in a temporary folder from the debug `aq.exe` and the real install scripts. The User PATH is a file (`AQ_TEST_PATH_FILE`). Install leaves the PATH unchanged and puts the shim in `bin\`. Enable from the installed `bin\` puts the entry first. `bin\uninstall.cmd` leaves the PATH byte-identical to what it was before the enable, removes `bin\` and `versions\`, and keeps `state.db` and `settings.json`. A second run has nothing to do. | Pass |
 | T36 (D47) | the same file: a PATH that cannot be written means exit 4 and nothing deleted; a running program under `versions\` means exit 3 and nothing changed | Pass |
 | T36 on the release package | `aq-cli/tests/m8_release.rs::t36_release_package_ships_the_shim_and_uninstall_keeps_the_user_path`, run by `scripts/m8-e2e.ps1`: `SHA256SUMS` lists `codex.exe` and `uninstall.cmd`. The installed `codex.exe` is the shim: `--version` with no real codex stored prints one `aq: ` line and exits 127. `shim present: yes`. Uninstall runs the disable ("not in the User PATH; nothing changed") and removes the programs. The real User PATH is equal before and after; it was only read and compared, never printed. | Pass |
@@ -43,10 +43,14 @@ Not tried:
 - **Enabling the shim from the release build and then uninstalling.** The release `aq.exe` writes the real User PATH, so this needs the Owner's yes (**Q75**). The same code passed V6a on the real User PATH through `aq shim`, and the round trip above passed on the debug build.
 - **The installed window, clicked by hand.** The switch's state comes from `shim present`, which the release test checks.
 
-## Questions for the Owner
+## Owner decisions
 
-- **Q73. An unreadable `capability-overrides.json` and the shim.** D51 says such a file turns idle and wake off. The shim now does the same and keeps routing. The file could have held a `shimWraps: false` row, so failing closed would mean pass-through. **Recommend:** the shim passes through while the file cannot be read; the app keeps D51 as it is.
-- **Q74. What uninstall removes.** It removes `bin\`, `versions\` and the shortcut. It keeps the data root: accounts, managed logins (`profiles\`), settings and backups. The user deletes that folder by hand, and the last line says where it is. **Recommend:** keep this for v0.2, with no "remove everything" option, because deleting managed logins cannot be undone.
-- **Q75. A release-build round trip on the real User PATH.** **Recommend:** one run before the v0.2 release, with the Owner present: install into a test root, `aq shim enable`, `uninstall.cmd`, then compare the User PATH. Or accept the debug round trip together with V6a.
+The Owner was given Q73–Q75 with a recommendation for each. On 2026-12-25 the Owner approved all three, in Vietnamese; translated: "Approve all three, do D65 and draft A10". Amendment **A10** ([AMD-20261225-20](../AMD-20261225-20-A10-Shim-Packaging.md)) carries them into SPEC/PLAN 5.11, pending approval.
+
+| Id | Question | Decision | State |
+|---|---|---|---|
+| **D65** | Q73: an unreadable `capability-overrides.json` and the shim | The shim passes through (`shimWraps` off for every version) until the file can be read again. The app keeps D51 as it is: idle and wake off. | In code: `Matrix::close_shim`, `d65_an_unreadable_file_turns_idle_wake_and_the_shim_off` |
+| **D66** | Q74: what uninstall removes | `bin\`, `versions\` and the shortcut. The data root's accounts, logins, settings and backups are kept; v0.2 has no "remove everything" option. | In code (`install.ps1 -Uninstall`) |
+| **D67** | Q75: a release-build round trip on the real User PATH | Once before the v0.2 release, with the Owner present. Steps: save the User PATH with `reg export`; install into a temporary data root; `aq shim enable`; `uninstall.cmd`; compare byte for byte, and restore from the saved copy if it differs. | M8 (v0.2) checklist |
 
 For M8 (v0.2): the release notes should name `bin\uninstall.cmd`. The package has no "Apps & features" entry.

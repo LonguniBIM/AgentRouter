@@ -209,6 +209,14 @@ impl Matrix {
         }
     }
 
+    /// `shimWraps` off for every version: the shim's reading of an override file that cannot be
+    /// read (D65). The app does not call it; it does not route through the shim.
+    pub fn close_shim(&mut self) {
+        for e in &mut self.entries {
+            e.shim_wraps = false;
+        }
+    }
+
     /// This matrix with the override file at `path` applied for `build`. A file that is there but
     /// cannot be read closes wake and idle, and the reason is returned.
     pub fn with_override_file(&self, path: &Path, build: &str) -> (Matrix, Option<String>) {
