@@ -38,7 +38,10 @@ fn check(h: &H, width: f32, what: &str) {
     }
     for (_, id, card) in p.iter().filter(|x| x.0 == "grid") {
         for (_, part, r) in p.iter().filter(|x| x.0 == *id) {
-            let badge = matches!(part.as_str(), "RECOMMENDED" | "PRIMARY APP" | "EMAIL APP");
+            let badge = matches!(
+                part.as_str(),
+                "RECOMMENDED" | "PRIMARY APP" | "EMAIL APP" | "AUTO TARGET"
+            );
             let room = if badge { card.expand(9.0) } else { *card };
             assert!(
                 room.contains_rect(*r),

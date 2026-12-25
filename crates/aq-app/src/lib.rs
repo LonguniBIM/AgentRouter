@@ -11,6 +11,7 @@
 //! - [`accounts`] — Antigravity Add with the isolation protocol, and Re-login with generations
 //!   (§5.3, §5.4, §5.9).
 //! - [`wake`] — the wake flow, from the start of the application to the outcome (§5.6).
+//! - [`shim`] — the shim on and off, for the window and `aq shim` (§5.7; D40).
 //! - [`clock`] — wall, boot and tick, local hour; replaced as one in tests.
 //! - [`routing`] — the routing writer: the `shim_target` row the shim reads (§4.3).
 
@@ -24,6 +25,7 @@ pub mod inventory;
 pub mod model;
 pub mod routing;
 pub mod runtime;
+pub mod shim;
 #[cfg(feature = "testkit")]
 pub mod testkit;
 pub mod wake;

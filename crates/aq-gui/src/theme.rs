@@ -15,6 +15,8 @@ pub const TEXT: Color32 = Color32::from_rgb(232, 236, 242);
 pub const MUTED: Color32 = Color32::from_rgb(166, 176, 190);
 pub const TRACK: Color32 = Color32::from_rgb(9, 11, 15);
 pub const CYAN: Color32 = Color32::from_rgb(54, 211, 240);
+/// The shim target: the account `codex` is routed to.
+pub const TARGET: Color32 = Color32::from_rgb(214, 140, 255);
 pub const ACCENT: Color32 = Color32::from_rgb(142, 160, 255);
 pub const RED: Color32 = Color32::from_rgb(255, 113, 108);
 pub const AMBER: Color32 = Color32::from_rgb(255, 196, 82);

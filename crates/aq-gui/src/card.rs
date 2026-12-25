@@ -33,6 +33,8 @@ pub enum Action {
     Relogin,
     /// §5.5, after a confirmation.
     Hide,
+    /// The auto-switch opt-in of a managed Codex account (§4.1; D40).
+    AutoSwitch(bool),
     /// The wake opt-in (§5.6). Turning a paused one on asks first (W8).
     Wake(bool),
 }
@@ -79,6 +81,9 @@ fn tone(t: Tone) -> Color32 {
 /// Text a screen reader gets, and tests look for.
 fn describe(c: &Card) -> String {
     let mut s = format!("{} {}", c.label, c.title);
+    if c.shim_target {
+        s += ", auto-switch target";
+    }
     for x in &c.sections {
         if !x.group.is_empty() {
             s += &format!(", {}", x.group);
@@ -190,6 +195,7 @@ pub fn show(
         .rect_filled(rect, round, theme::background(&f.view.weekly, f.view.fresh));
     let border = match c.primary {
         Primary::App => Stroke::new(2.0, theme::CYAN),
+        _ if c.shim_target => Stroke::new(2.0, theme::TARGET),
         _ if selected || resp.has_focus() => Stroke::new(1.5, theme::ACCENT),
         _ if resp.hovered() => Stroke::new(1.0, theme::MUTED),
         _ => Stroke::new(1.0, theme::LINE),
@@ -203,13 +209,12 @@ pub fn show(
         right.x = ink.chip("RECOMMENDED", right, theme::GREEN) - 5.0;
     }
     match c.primary {
-        Primary::App => {
-            ink.chip("PRIMARY APP", right, theme::CYAN);
-        }
-        Primary::EmailOnly => {
-            ink.chip("EMAIL APP", right, theme::MUTED);
-        }
+        Primary::App => right.x = ink.chip("PRIMARY APP", right, theme::CYAN) - 5.0,
+        Primary::EmailOnly => right.x = ink.chip("EMAIL APP", right, theme::MUTED) - 5.0,
         Primary::No => {}
+    }
+    if c.shim_target {
+        ink.chip("AUTO TARGET", right, theme::TARGET);
     }
 
     // Line 1: name, menu, label. Line 2: email and plan.
@@ -401,6 +406,16 @@ fn menu_button(
                 .clicked()
         {
             out.push(Action::Relogin);
+        }
+        if c.provider == Provider::Codex && c.kind == aq_core::model::ProfileKind::Managed {
+            let mut on = c.auto_switch;
+            if ui
+                .add_enabled(allow.writable, egui::Checkbox::new(&mut on, "Auto-switch"))
+                .on_hover_text("Let `codex` use this account when it is the best one")
+                .changed()
+            {
+                out.push(Action::AutoSwitch(on));
+            }
         }
         // Offered only where the version starts windows; turning it off is always possible.
         if let Some(w) = c.wake() {

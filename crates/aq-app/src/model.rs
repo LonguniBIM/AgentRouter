@@ -111,6 +111,8 @@ pub struct Model {
     pub pooled_codex: Option<Estimate>,
     pub pooled_agy: Option<Estimate>,
     pub quarantined: Vec<(String, String)>,
+    /// The routing target row (§4.3), possibly lapsed.
+    pub shim_target: Option<aq_core::routing::ShimTarget>,
 }
 
 /// Learned values are recomputed only when a unit gets a new sample.
@@ -243,6 +245,7 @@ impl Model {
             recovery_ok: gates.recovery_ok,
             gates: Some(gates),
             quarantined: store.quarantined_resets().unwrap_or_default(),
+            shim_target: store.shim_target().unwrap_or_default(),
         })
     }
 

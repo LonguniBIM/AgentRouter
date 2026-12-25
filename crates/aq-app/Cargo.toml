@@ -14,6 +14,7 @@ testkit = ["dep:tempfile"]
 tempfile = { version = "3", optional = true }
 aq-core.workspace = true
 aq-providers.workspace = true
+aq-shim = { path = "../aq-shim" }
 aq-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
