@@ -11,7 +11,7 @@ After the Owner approved the idle rule (D60, amendment A9), exactly one request 
 
 - Exit code 0 after 6.1 s; classified `Done` after 12.4 s; same login before and after.
 - A minute later the two-read rule called Gemini `Active`, with the same reset time (12:11:39 UTC).
-- **Cost:** about 1 point of the 5h window and about 1 point of the weekly quota.
+- **Cost:** right after the run about 1 point of the 5h window and 1 point of the weekly quota. Eight minutes later the provider showed 99.86% and 99.97%, so the first figure was corrected downwards; the reset time stayed 12:11:39 UTC.
 - **D57:** no `agy` process was left after the run (process list sampled every 0.7 s during it and read again after it). `--no-server` is not needed.
 - **The reply is free text**, not `OK`: 93 characters starting "Ready to plan. What task would you like me to research". The model answers the prompt `OK` as a conversation in plan mode.
 
@@ -19,7 +19,7 @@ After the Owner approved the idle rule (D60, amendment A9), exactly one request 
 
 **Answered (2026-12-25): accepted as recommended, D61.** To record in the matrix row of agy 1.6.4 after a V5 PASS: `wakeCompletionSignal: { "exitCode": 0, "finalMessagePrefix": "" }`, `wakeModel: "gemini-4-neon-low"`.
 
-**Still open for a V5 PASS:** the killed run on a second idle profile.
+**Still open for a V5 PASS:** the killed run on a second idle profile. The Owner allowed the use of a second registered profile; the run is planned for 15:41 (UTC+7) on 2026-12-25, only if that profile is idle then.
 
 ## The first attempt, and the idle rule
 
