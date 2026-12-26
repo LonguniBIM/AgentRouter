@@ -23,3 +23,8 @@ It is in v0.2.0. The D33 cleanup deletes every folder under `profiles\<provider>
 - **Reproduced** on 2026-12-26 with a temporary test on fakes in a temporary data root: one managed Codex account, a corrupt `state.db`, "Start empty". The folder was there before the choice and was gone once the window was in normal mode. The test was removed; T59 replaces it.
 - **By reading the code, not run:** restoring a backup older than an Add loses that account's login in the same way.
 - **Until the fix is released:** do not choose "Start empty".
+
+## Revision 2 and the final review (2026-12-26)
+
+- The Owner wrote "Duyệt A11 theo hai mã hash trên" ("I approve A11 by the two hashes above") for revision 2, and attached final review round 1, which rejects exactly those files. Asked which should apply, the Owner chose **"Sửa thiết kế trước"** ("Correct the design first"). No code was written on revision 2.
+- **Open, not decided:** Q86 (no rollback below v0.2.1, schema number 1.1), Q87 (the exact limit of "never used again"), Q88 (only a proven login folder is deleted). See [AMD §1a](../AMD-20261226-21-A11-Delete-Account.md).
