@@ -2,7 +2,7 @@
 
 **Trigger:** the Owner asked for an option to delete an added account, for Codex and Antigravity. On 2026-12-26 the Owner approved all nine proposals Q76–Q84 ("Duyệt cả 9"). They are decisions **D68–D76** ([M5b-owner-decisions.md](evidence/M5b-owner-decisions.md)).
 
-**Revision 3.** The initial review of revision 1 and [final review round 1](RESP-20261226-23-A11-Final-Round-1.md) of revision 2 ("Revision required": two findings closed, five open) led to it. Earlier revisions are kept in [A11-r1/](A11-r1/) and [A11-r2/](A11-r2/). D68–D76 stand, except for the three points of §1a, which need your answer.
+**Revision 3.** The initial review of revision 1 and [final review round 1](RESP-20261226-23-A11-Final-Round-1.md) of revision 2 ("Revision required": two findings closed, five open) led to it. Earlier revisions are kept in [A11-r1/](A11-r1/) and [A11-r2/](A11-r2/). D68–D76 stand, except as changed by D77–D79 (§1a).
 
 **Status:** CANDIDATE, pending final review round 2 and Owner approval. On 2026-12-26 the Owner approved revision 2 by hash together with the review that rejected it; asked about this, the Owner chose to correct the design first. So that approval was not used. The approved SPEC and PLAN 5.11 (A10) stay authoritative and unchanged. No code is written yet.
 
@@ -16,15 +16,17 @@
 
 Every changed line carries **A11**. No ADR changes. The database keeps the same tables and columns; its schema **number** goes from 1.0 to 1.1 (Q86).
 
-## 1a. Three answers needed (Q86–Q88)
+## 1a. Three points decided (Q86–Q88)
 
-| Id | What changes | Recommendation |
+The Owner agreed to all three on 2026-12-26 ("Đồng ý cả ba"). They are **D77, D78 and D79** ([record](evidence/M5b-owner-decisions.md)); SPEC and PLAN already contain their content, without these three ids.
+
+| Id | What changes | Reason |
 |---|---|---|
-| **Q86** | **No way back from v0.2.1 to v0.2.0.** After a state loss, v0.2.0 erases every managed login, and v0.2.1 cannot change that old program. So v0.2.1 refuses to activate it, and raises the schema number so that v0.2.0 itself opens the data read-only. A fault in v0.2.1 is fixed by a later version. This changes D70 ("no schema change") and PLAN §7 step 5. | Yes. The alternative is a separate corrected v0.2.0.x release first, which Q85 decided against. |
-| **Q87** | **"The id is never used again" (D70) gets an exact limit.** It holds while any record or folder of the id is left. If all are lost, a repeat needs an equal 64-bit random number (at most `m`/2^64 for `m` lost ids). | Yes. No program can remember an id when every trace of it is gone. |
-| **Q88** | **A login folder is deleted only if the app can prove whose it is** (narrows D68). For an account that was already signed out when v0.2.1 is installed, only the card goes. The dialog says so, the folder stays, and Manage lists it. | Yes. The other choice is to risk deleting another account's login. |
+| **Q86** | **No way back from v0.2.1 to v0.2.0.** After a state loss, v0.2.0 erases every managed login, and v0.2.1 cannot change that old program. So v0.2.1 refuses to activate it, and raises the schema number so that v0.2.0 itself opens the data read-only. A fault in v0.2.1 is fixed by a later version. This changes D70 ("no schema change") and PLAN §7 step 5. | The alternative is a separate corrected v0.2.0.x release first, which Q85 decided against. |
+| **Q87** | **"The id is never used again" (D70) gets an exact limit.** It holds while any record or folder of the id is left. If all are lost, a repeat needs an equal 64-bit random number (at most `m`/2^64 for `m` lost ids). | No program can remember an id when every trace of it is gone. |
+| **Q88** | **A login folder is deleted only if the app can prove whose it is** (narrows D68). For an account that was already signed out when v0.2.1 is installed, only the card goes. The dialog says so, the folder stays, and Manage lists it. | The other choice is to risk deleting another account's login. |
 
-Approving A11 by the hashes in §4 includes a Yes to all three.
+These answers do not approve the files of §4; that is a separate step after final review round 2.
 
 ## 1. What needs your attention
 

@@ -19,7 +19,7 @@ All five open findings are correct. None is rejected.
 | **DR-003** | **ACCEPT** | Two names: `.deleting-<n>` (nothing deleted yet) and `.purging-<n>` (may be incomplete, never put back). Behaviour with an unreadable outcome and the kinds of failure covered are stated. | SPEC §5.10 | T58, T59 |
 | **DR-004** | **ACCEPT** | Older builds can no longer write the state, so they give no ids. One id with two identities is split, and the id stays with a proven folder only. Random source, collision check, retry and residual are stated. | SPEC §5.10, §6.7 | T59, T62 |
 | **DR-005** | **ACCEPT** | One guard per provider, identity and group; strictest wins; one ordered creation rule; recovery makes all gates of a key equal; new check 6. | SPEC §5.6, §5.10, §6.7 | T61 |
-| **DR-006** | **ACCEPT**, by narrowing the rollback contract | No activation below v0.2.1, enforced in both directions. The `.kept` renaming is removed. Needs the Owner's Yes (Q86). | SPEC §6.7, PLAN §7 | T62 |
+| **DR-006** | **ACCEPT**, by narrowing the rollback contract | No activation below v0.2.1, enforced in both directions. The `.kept` renaming is removed. Approved by the Owner (D77). | SPEC §6.7, PLAN §7 | T62 |
 | DR-002, DR-007 | Closed at design stage | Unchanged, except that the confirmation also carries whether the folder will be deleted. | §4.3, §5.10 | T60, T58 |
 
 ## 3. Findings in detail
@@ -42,7 +42,7 @@ All five open findings are correct. None is rejected.
 
 - **Old writer:** with `min_writer_minor = 1`, the v0.2.0 code opens the state read-only and refuses Add (C14 R2). It could give an id only after a state loss followed by a direct start of the old program (Q86 limit).
 - **Same id, two identities:** revision 2 chose a winner, which said nothing about the folder. Now neither is dropped. The row with a proven folder keeps the id; every other gets a new one and has to sign in again. The new id is derived from the recovery id, so a repeated R7a gives the same digest.
-- **Residual:** if every record and folder of an id is lost, a repeat needs an equal 64-bit number. D70 says "never", so the Owner is asked explicitly (Q87).
+- **Residual:** if every record and folder of an id is lost, a repeat needs an equal 64-bit number. D70 says "never", so the Owner was asked and accepted this limit (D78).
 
 ### DR-005 · One guard per identity
 
@@ -72,6 +72,6 @@ Revision 3 numbers above the folders too, never deletes a folder that Re-login d
 ## 5. Requests to the reviewer and the Owner
 
 - **Reviewer:** round 2 on DR-001, DR-003, DR-004, DR-005 and DR-006, and N7.
-- **Owner:** Q86, Q87 and Q88 in [AMD §1a](AMD-20261226-21-A11-Delete-Account.md). Approval by hash should wait for round 2.
+- **Owner:** Q86, Q87 and Q88 were approved on 2026-12-26 as D77, D78 and D79 ([AMD §1a](AMD-20261226-21-A11-Delete-Account.md)). Approval by hash waits for round 2.
 
 **Verdict of this response: READY_FOR_FINAL_REVIEW, round 2.** No product test was run: `check.ps1` and T58–T62 have nothing new to test yet.

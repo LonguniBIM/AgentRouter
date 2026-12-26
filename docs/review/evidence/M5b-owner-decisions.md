@@ -27,4 +27,10 @@ It is in v0.2.0. The D33 cleanup deletes every folder under `profiles\<provider>
 ## Revision 2 and the final review (2026-12-26)
 
 - The Owner wrote "Duyệt A11 theo hai mã hash trên" ("I approve A11 by the two hashes above") for revision 2, and attached final review round 1, which rejects exactly those files. Asked which should apply, the Owner chose **"Sửa thiết kế trước"** ("Correct the design first"). No code was written on revision 2.
-- **Open, not decided:** Q86 (no rollback below v0.2.1, schema number 1.1), Q87 (the exact limit of "never used again"), Q88 (only a proven login folder is deleted). See [AMD §1a](../AMD-20261226-21-A11-Delete-Account.md).
+- **Q86–Q88 approved** on 2026-12-26: "Đồng ý cả ba" ("I agree to all three"). Details: [AMD §1a](../AMD-20261226-21-A11-Delete-Account.md). This is not the approval of the revision 3 files.
+
+| Id | Question | Decision |
+|---|---|---|
+| **D77** | Q86: rollback | No activation of a build older than v0.2.1. The schema number becomes 1.1 with `min_writer_minor = 1`; tables and columns stay. Replaces "No schema change" in D70 to that extent. |
+| **D78** | Q87: the limit of D70 | An id is not given again while any record or folder of it is left. If all are lost, a chance of at most `m`/2^64 for `m` lost ids is accepted. |
+| **D79** | Q88: narrows D68 | A login folder is deleted only if it is proven to belong to the account. Otherwise only the card goes, and the dialog says so first. |
