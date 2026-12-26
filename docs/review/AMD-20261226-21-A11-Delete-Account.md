@@ -2,9 +2,9 @@
 
 **Trigger:** the Owner asked for an option to delete an added account, for Codex and Antigravity. On 2026-12-26 the Owner approved all nine proposals Q76–Q84 ("Duyệt cả 9"). They are decisions **D68–D76** ([M5b-owner-decisions.md](evidence/M5b-owner-decisions.md)).
 
-**Revision 3.** The initial review of revision 1 and [final review round 1](RESP-20261226-23-A11-Final-Round-1.md) of revision 2 ("Revision required": two findings closed, five open) led to it. Earlier revisions are kept in [A11-r1/](A11-r1/) and [A11-r2/](A11-r2/). D68–D76 stand, except as changed by D77–D79 (§1a).
+**Revision 4.** It answers [final review round 2](RESP-20261226-24-A11-Final-Round-2.md) of revision 3 ("Revision required": three findings closed, four open), and only changes what those four need. Round 1 is answered [here](RESP-20261226-23-A11-Final-Round-1.md). Earlier revisions are kept in [A11-r1/](A11-r1/), [A11-r2/](A11-r2/) and [A11-r3/](A11-r3/). D68–D76 stand, except as changed by D77–D79 (§1a).
 
-**Status:** CANDIDATE, pending final review round 2 and Owner approval. On 2026-12-26 the Owner approved revision 2 by hash together with the review that rejected it; asked about this, the Owner chose to correct the design first. So that approval was not used. The approved SPEC and PLAN 5.11 (A10) stay authoritative and unchanged. No code is written yet.
+**Status:** CANDIDATE, pending final review round 3 and Owner approval. On 2026-12-26 the Owner approved revision 2 by hash together with the review that rejected it; asked about this, the Owner chose to correct the design first. So that approval was not used. The approved SPEC and PLAN 5.11 (A10) stay authoritative and unchanged. No code is written yet.
 
 ## 0. Package
 
@@ -26,7 +26,7 @@ The Owner agreed to all three on 2026-12-26 ("Đồng ý cả ba"). They are **D
 | **Q87** | **"The id is never used again" (D70) gets an exact limit.** It holds while any record or folder of the id is left. If all are lost, a repeat needs an equal 64-bit random number (at most `m`/2^64 for `m` lost ids). | No program can remember an id when every trace of it is gone. |
 | **Q88** | **A login folder is deleted only if the app can prove whose it is** (narrows D68). For an account that was already signed out when v0.2.1 is installed, only the card goes. The dialog says so, the folder stays, and Manage lists it. | The other choice is to risk deleting another account's login. |
 
-These answers do not approve the files of §4; that is a separate step after final review round 2.
+These answers do not approve the files of §4; that is a separate step after final review round 3.
 
 ## 1. What needs your attention
 
@@ -34,8 +34,10 @@ These details were settled while drafting; Q76–Q84 did not spell them out.
 
 - **After a deletion, `codex` uses the default login for a few seconds.** A deletion changes the catalog, so every account is read again, as after an Add. The new shim target is chosen from those reads.
 - **Ids are not given again.** The id of a new account gets a random part (`codex-acc4-3f9a…`). The label stays `acc4`. Existing ids change in one case only: a recovery finds the same id for two different accounts. Then both keep a card, and the one whose folder cannot be proven has to sign in again.
-- **A failed deletion leaves the account as it was, or finishes later.** The login folder is first renamed, then the catalog changes, then the folder is renamed again and deleted. The second name means "may be incomplete"; such a folder is never put back into use.
+- **A failed deletion leaves the account as it was, or finishes later.** The login folder is first renamed, then the catalog changes, then the folder is moved into a marked purge folder and deleted there. A login in a purge folder may be incomplete and is never put back into use. If something else is in the way, nothing is deleted and Manage shows "cleanup pending".
 - **What "in use" covers.** A `codex` started through the shim or `aq run codex` always counts until it ends. Any other program counts while it has a file or folder inside the login folder open. A program that only knows the path, with nothing open, is not detected and loses its login; the dialog asks the user to close such sessions first.
+- **After a recovery, wake can ask once more.** If two sources contradict each other about when the last wake was sent, the unit is paused until the user confirms.
+- **The v0.2.0 window shows an error after the upgrade**, not the board. This is what keeps it from continuing an unfinished upgrade.
 - **An older defect is fixed with it.** In v0.2.0, after an older backup is restored, *Re-login* can delete a newer login folder of the same account ([C14](evidence/C14-a11-r3-probes.md), R5). Until v0.2.1: do not use Re-login after restoring an older backup.
 - **An unlisted login folder without the app's mark now stays on disk (D75).** This includes the leftovers of an Add interrupted under v0.2.0. Manage lists these folders; the app does not delete them.
 
@@ -48,13 +50,13 @@ These details were settled while drafting; Q76–Q84 did not spell them out.
 | SPEC §5.4 | D75, D68 | Two marks: "being added" and "whose login this is". Start-up deletes only what is proven. Re-login never uses an existing folder. |
 | SPEC §5.9, §5.10 (new) | D68–D74 | The whole flow: what goes, what stays, refusals, steps, dialog. |
 | SPEC §4.3 | D72 | The lease: a `codex` started by the app keeps its login folder from being deleted. |
-| SPEC §5.6, §5.10, §6.7 NORMALIZE | D70 | The wake guard belongs to provider, identity and group. The strictest one known wins; only W8 or the provider's report lifts it. |
-| SPEC §6.7 schema policy, step 6, Rollback | D75, Q86 | Schema number 1.1; no activation of a build older than v0.2.1. |
+| SPEC §5.6, §5.10, §6.7 NORMALIZE | D70 | The wake guard belongs to provider, identity and group. There is one gate per key; it moves to the new id when the account is added again. Only W8 or the provider's report opens it. |
+| SPEC §6.7 schema policy, *Journal format 2*, steps 4, 6 and 8, R6–R10, Rollback | D75, Q86 | Schema number 1.1; no activation of a build older than v0.2.1; a journal that older builds refuse to read, so that they cannot continue an upgrade or a recovery of v0.2.1. |
 | SPEC §7 | — | Names the current PLAN instead of 5.1. |
 | SPEC §6.2 | D72 | A deletion takes the exclusive admission lock, so it cannot meet a launch, wake or reset halfway. |
 | SPEC §6.5 `pick` | D68 | A returned `codexHome` stays usable **until the account is deleted**. |
 | SPEC §6.7 Merge rules | D70 | A deleted row wins over an older live one of the same identity. One id with two identities is split. Unpromoted generation rows are dropped. |
-| PLAN M5b (new), M8 | D76 | About 4 days (estimate; revision 2 said 3), released as v0.2.1 before M7. |
+| PLAN M5b (new), M8 | D76 | About 4.5 days (estimate; revision 3 said 4), released as v0.2.1 before M7. |
 | PLAN T40, T47, T58–T62 (new) | D68–D75 | The tests. |
 | PLAN §7 | Q86 | No rollback below v0.2.1; T62 is a release condition. |
 
@@ -65,7 +67,7 @@ Unchanged: hide and restore, re-login, the JSON contract and exit codes, the wak
 - **A deletion cannot be undone.** Only a new sign-in brings the account back.
 - **The provider session stays valid** until it expires or the user signs out at the provider.
 - **Restoring only an old backup** shows a deleted card again. A managed one has its login again only if nothing in its folder had been deleted yet; otherwise it is not signed in. A registered one is read again if its folder is still signed in. It can be deleted again.
-- **Starting the old v0.2.0 window directly** shows a read-only board. If the state file is also lost or damaged, and the user chooses "Start empty" there, v0.2.0 still erases the managed logins. The release notes will say to delete `versions\0.2.0`.
+- **Starting the old v0.2.0 window directly** shows an error. Only if both `state.db` and `activation.json` are lost, and the user chooses "Start empty" there, v0.2.0 still erases the managed logins. The release notes will say to delete `versions\0.2.0`.
 - **Power loss** was not tested. The design then keeps a folder in doubt.
 - **History that stays** (wake and reset rows) contains the provider's account ids, as today. It contains no email and no token; an Antigravity id is a hash of the email, which someone who guesses the email can check.
 
@@ -75,5 +77,5 @@ Approving A11 means approving the exact files below by SHA-256. The build starts
 
 | File | SHA-256 |
 |---|---|
-| S5.12 SPEC-AI-Quota-5.12-candidate.md | `7F8949F3126BFE3E4146DE2C1D12F1E28E344D9CC17407F9FF7EEBB4A1B5AA10` |
-| P5.12 PLAN-AI-Quota-5.12-candidate.md | `71BCB09B9C7CF5F7F963659BAC5B27EEFC656074E568AC82727731B1F12FF246` |
+| S5.12 SPEC-AI-Quota-5.12-candidate.md | `3C95625DED7E61033BDD033CC8A59FA918F2C3FC1620D8FB7936AF2BE8F628EB` |
+| P5.12 PLAN-AI-Quota-5.12-candidate.md | `05E7487FE4E8D64A43032E6A9DA60F1722F694DFB42B58E7388E86FA4AD3D186` |
