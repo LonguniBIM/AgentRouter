@@ -33,6 +33,19 @@ pub fn move_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
 }
 
+/// Rename `from` to `to`, write-through, and fail if `to` exists: nothing is replaced.
+pub fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    let (a, b) = (wide(from), wide(to));
+    unsafe {
+        MoveFileExW(
+            PCWSTR(a.as_ptr()),
+            PCWSTR(b.as_ptr()),
+            MOVEFILE_WRITE_THROUGH,
+        )
+    }
+    .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+}
+
 pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }

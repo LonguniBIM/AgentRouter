@@ -90,6 +90,8 @@ pub struct Snapshot {
     pub flow_link: Option<String>,
     /// Old (promoted, not active) generations per managed account, for Manage (§5.9).
     pub old_generations: HashMap<String, OldGenerations>,
+    /// Login folders that no account uses, kept on disk and listed in Manage (§5.4, D75).
+    pub kept_folders: Vec<PathBuf>,
     /// The last command that failed, in words.
     pub notice: Option<String>,
     pub quit: bool,
@@ -213,6 +215,7 @@ impl Engine {
             flow: Flow::Idle,
             flow_link: None,
             old_generations: HashMap::new(),
+            kept_folders: Vec::new(),
             notice: None,
             quit: false,
             shim: None,
@@ -607,8 +610,9 @@ impl Worker {
         store.apply_restart_rules(now_epoch())?;
         // §5.4: an interrupted re-login left an unpromoted generation; promoted ones stay (§5.9).
         store.cleanup_unpromoted_generations()?;
-        // D33: an interrupted Add left a folder whose id is not in the catalog.
-        store.cleanup_orphan_profiles()?;
+        // D33, D75: an interrupted Add left a folder with its mark and no row. Others are kept.
+        store.cleanup_interrupted_adds()?;
+        self.snap.kept_folders = store.kept_folders()?;
         self.snap.old_generations = accounts::old_generations(&store);
         let settings = match Settings::load(&self.cfg.root) {
             Ok(s) => s.settings(),
@@ -825,6 +829,8 @@ impl Worker {
                                    paused = p;
                                    if p {
                                        self.snap.old_generations = accounts::old_generations(&rt.store);
+                                       self.snap.kept_folders =
+                                           rt.store.kept_folders().unwrap_or_default();
                                    }
                                }
                                Some(Cmd::Register(provider, dir)) if !running => {
@@ -1004,6 +1010,12 @@ impl Worker {
                     return Err(e);
                 }
             }
+        }
+        // §5.4: the last read found another account in this card's folder.
+        if rt.foreign(id) {
+            return Err(FlowError::FolderOfAnother {
+                label: a.nickname.unwrap_or(a.label),
+            });
         }
         let p = PendingGeneration::create(&rt.store, id, now_epoch())?;
         let (cfg, codex, agy, job) = (

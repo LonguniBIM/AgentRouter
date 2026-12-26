@@ -663,9 +663,9 @@ fn t34_17_a_new_generation_before_the_send_aborts() {
         .root
         .managed_generation_dir("codex", CX, 2)
         .unwrap();
+    assert_eq!(a.rt.store.begin_generation(CX, 1).unwrap(), 2);
     r.lab.write(&g2, "fake-codex.json", &codex_idle(1));
     r.lab.write(&g2, "auth.json", &json!({}));
-    assert_eq!(a.rt.store.begin_generation(CX, 1).unwrap(), 2);
     a.rt.store.promote_generation(CX, 2, 1).unwrap();
     {
         let _g = r.tk.enter();

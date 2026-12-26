@@ -725,6 +725,15 @@ pub fn starts(dir: &Path, name: &str) -> usize {
         .count()
 }
 
+/// The id of the account with this label; empty if there is none. New ids have a random part.
+pub fn id_of(m: &crate::model::Model, label: &str) -> String {
+    m.units
+        .iter()
+        .find(|u| u.account.as_ref().is_some_and(|a| a.label == label))
+        .map(|u| u.unit.clone())
+        .unwrap_or_default()
+}
+
 /// Polls until `f` holds; panics with `what` after `secs`.
 pub fn wait_for(what: &str, secs: u64, mut f: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(secs);

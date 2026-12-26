@@ -77,6 +77,8 @@ enum Then {
     Send(Cmd),
     /// Sends it and leaves the dialog open.
     Keep(Cmd),
+    /// Shows a folder in Explorer and leaves the dialog open.
+    OpenFolder(PathBuf),
     /// Another dialog replaces this one.
     Open(Dialog),
 }
@@ -152,6 +154,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         // Escape or a click outside in the same frame does not undo what was asked.
         Then::Keep(c) => {
             app.backend.send(c);
+            app.dialog = d;
+        }
+        Then::OpenFolder(p) => {
+            app.open_folder(&p);
             app.dialog = d;
         }
         Then::Open(next) => app.dialog = next,
@@ -284,6 +290,7 @@ fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -
     let needle = search.trim().to_lowercase();
     let mut send = None;
     let mut open = None;
+    let mut folder = None;
     let mut seen: Vec<&str> = Vec::new();
     ScrollArea::vertical()
         .max_height(320.0)
@@ -315,7 +322,7 @@ fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -
                             "hidden".to_string()
                         } else {
                             u.attempt_status().map_or("not read".into(), |s| {
-                                aq_app::board::attempt_text(s).to_string()
+                                aq_app::board::unit_attempt_text(u, s).to_string()
                             })
                         };
                         ui.label(
@@ -378,12 +385,43 @@ fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -
             if seen.is_empty() {
                 ui.label(RichText::new("No account").color(theme::MUTED));
             }
+            // §5.4 (D75): kept, never deleted by the app.
+            if !app.snap.kept_folders.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new("Login folders without an account").strong());
+                ui.label(
+                    RichText::new(
+                        "No card uses these folders, for example after a recovery. They can hold \
+                         a login, so AI Quota keeps them.",
+                    )
+                    .small()
+                    .color(theme::MUTED),
+                );
+                for p in &app.snap.kept_folders {
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Open folder").clicked() {
+                                folder = Some(p.clone());
+                            }
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    let t = RichText::new(p.display().to_string()).small();
+                                    ui.add(egui::Label::new(t).wrap());
+                                },
+                            );
+                        });
+                    });
+                }
+            }
         });
     ui.add_space(6.0);
     if let Some(c) = send {
         app.backend.send(c);
     }
-    if let Some(d) = open {
+    if let Some(p) = folder {
+        Then::OpenFolder(p)
+    } else if let Some(d) = open {
         Then::Open(d)
     } else if ui.button("Close").clicked() {
         Then::Close

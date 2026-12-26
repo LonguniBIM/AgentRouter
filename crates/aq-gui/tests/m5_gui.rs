@@ -129,6 +129,7 @@ fn t18_manage_window_from_the_tab_row() {
                 bytes: 3 * 1024,
             },
         );
+        s.kept_folders = vec![r"C:\data\profiles\codex\codex-acc9".into()];
     });
     h.get_by_label("Manage…").click();
     h.run();
@@ -140,6 +141,9 @@ fn t18_manage_window_from_the_tab_row() {
             .is_some()
     );
     assert!(h.query_by_label_contains("Delete").is_none());
+    // D75: a login folder without an account is listed by path, with Open folder only.
+    assert!(h.query_by_label_contains(r"codex\codex-acc9").is_some());
+    assert!(h.query_by_label("Open folder").is_some());
     assert!(h.query_all_by_label("Re-login…").count() >= 10);
     assert!(h.query_all_by_label("Hide…").count() >= 12);
     shot(&mut h, "m5-dialog-manage");

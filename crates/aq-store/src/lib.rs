@@ -17,6 +17,7 @@
 //! - [`backup`] — online backups (§6.6)
 //! - [`sample`] — reads kept for learning (§4.5)
 //! - [`log`] — the sanitized log (§6.6, §6.8)
+//! - [`marks`] — the marks in managed login folders (§5.4, §5.10)
 //! - [`hooks`] — the test-only fault-injection seam (crash and disk-full points)
 //!
 //! Nothing here reads or writes credentials, runs a CLI or sends a request.
@@ -35,6 +36,7 @@ pub mod journal;
 pub mod junction;
 pub mod lock;
 pub mod log;
+pub mod marks;
 pub mod paths;
 pub mod recovery;
 pub mod sample;

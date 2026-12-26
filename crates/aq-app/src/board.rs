@@ -295,6 +295,17 @@ pub fn attempt_text(a: AttemptStatus) -> &'static str {
     }
 }
 
+/// As [`attempt_text`], for the card of `u`: an account's folder that returned another identity
+/// holds another account (§5.4, D75).
+pub fn unit_attempt_text(u: &Unit, a: AttemptStatus) -> &'static str {
+    match a {
+        AttemptStatus::IdentityChanged if u.account.is_some() => {
+            "Not used: its login folder holds another account"
+        }
+        a => attempt_text(a),
+    }
+}
+
 fn stale_text(r: &StaleReason) -> String {
     match r {
         StaleReason::NoRow => "Not read yet".into(),
@@ -314,9 +325,11 @@ fn status(view: &UnitView, stale: Option<&StaleReason>, u: &Unit, s: &Settings) 
     if let Some(r) = stale {
         return match (r, u.attempt_status()) {
             (StaleReason::MissingField(_), Some(a)) if a != AttemptStatus::Ok => {
-                (attempt_text(a).into(), Tone::Bad)
+                (unit_attempt_text(u, a).into(), Tone::Bad)
             }
-            (StaleReason::LatestAttemptFailed(_), _) => (stale_text(r), Tone::Bad),
+            (StaleReason::LatestAttemptFailed(a), _) => {
+                (unit_attempt_text(u, *a).into(), Tone::Bad)
+            }
             _ => (stale_text(r), Tone::Muted),
         };
     }

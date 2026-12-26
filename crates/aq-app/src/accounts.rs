@@ -14,8 +14,8 @@ use aq_providers::agy::{self, AgyLoginFailure, AgyReader, AgyRun, AgyTarget};
 use aq_providers::codex::{CodexReader, LoginError};
 use aq_providers::job::Job;
 use aq_providers::{Cancel, ReadError};
-use aq_store::Store;
 use aq_store::store::AccountRow;
+use aq_store::{Store, marks};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -173,6 +173,8 @@ pub struct PendingGeneration {
     pub n: u32,
     pub dir: PathBuf,
     pub expected: Expected,
+    /// This re-login had to create `<id>\`, so it also writes the owner mark (D75).
+    pub created_id: bool,
 }
 
 impl PendingGeneration {
@@ -188,35 +190,45 @@ impl PendingGeneration {
         }
         let provider = crate::model::parse_provider(&a.provider)
             .ok_or_else(|| FlowError::Store(format!("unknown provider {}", a.provider)))?;
+        let label = a.nickname.clone().unwrap_or_else(|| a.label.clone());
+        if store.folder_of_another(&a) {
+            return Err(FlowError::FolderOfAnother { label });
+        }
+        let own = store
+            .root()
+            .managed_account_dir(&a.provider, id)
+            .map_err(|p| FlowError::Store(p.to_string()))?;
         let n = store.begin_generation(id, now).map_err(e)?;
-        let p = PendingGeneration {
+        let mut p = PendingGeneration {
             provider,
             id: id.to_string(),
-            label: a.nickname.clone().unwrap_or_else(|| a.label.clone()),
+            label: label.clone(),
             n,
-            dir: PathBuf::new(),
+            dir: own.join(format!("g{n}")),
             expected: Expected {
                 identity: a.stable_identity.clone(),
-                label: a.nickname.unwrap_or(a.label),
+                label,
             },
+            created_id: false,
         };
-        let dir = match store.generation_dir(id, n) {
-            Ok(d) => d,
-            Err(err) => {
-                p.discard(store);
-                return Err(e(err));
+        // User-only access (SPEC §6.4, D23). Both folders are made with a call that fails if the
+        // name exists: a folder that this re-login did not create is never used or deleted (D75).
+        let profiles = store.root().profiles_dir();
+        let made = (|| -> aq_store::Result<()> {
+            if marks::is_absent(&own) {
+                aq_store::acl::create_private_dir_new(&profiles, &own)?;
+                p.created_id = true;
             }
-        };
-        // User-only access (SPEC §6.4, D23), and the folder must be new and empty.
-        if dir.exists()
-            || aq_store::acl::create_private_dir(&store.root().profiles_dir(), &dir).is_err()
-        {
-            p.discard(store);
+            aq_store::acl::create_private_dir_new(&profiles, &p.dir)
+        })();
+        if made.is_err() {
+            let _ = store.forget_generation(id, n);
+            p.drop_own_folder(store);
             return Err(FlowError::Store(format!(
                 "could not create a new login folder g{n}"
             )));
         }
-        Ok(PendingGeneration { dir, ..p })
+        Ok(p)
     }
 
     /// Promotes `g<n>` (one transaction, `catalog.revision` + 1), or deletes it when the login
@@ -227,8 +239,8 @@ impl PendingGeneration {
                 label: self.expected.label.clone(),
             })
         } else {
-            store
-                .promote_generation(&self.id, self.n, now)
+            self.mark(store)
+                .and_then(|()| store.promote_generation(&self.id, self.n, now))
                 .map_err(|e| FlowError::Store(e.to_string()))
         };
         if r.is_err() {
@@ -240,6 +252,29 @@ impl PendingGeneration {
     /// Deletes `g<n>` and its row. A promoted generation is refused by the store.
     pub fn discard(&self, store: &Store) {
         let _ = store.discard_generation(&self.id, self.n);
+        self.drop_own_folder(store);
+    }
+
+    /// The owner mark of an `<id>\` that this re-login created, before the catalog changes.
+    fn mark(&self, store: &Store) -> aq_store::Result<()> {
+        if !self.created_id {
+            return Ok(());
+        }
+        let a = store.account(&self.id)?;
+        let own = store.root().managed_account_dir(&a.provider, &self.id)?;
+        marks::write_owner(&own, &Store::owner_of(&a))
+    }
+
+    /// Removes the `<id>\` this re-login created, if it is empty again.
+    fn drop_own_folder(&self, store: &Store) {
+        if let (true, Ok(own)) = (
+            self.created_id,
+            store
+                .root()
+                .managed_account_dir(crate::model::provider_name(self.provider), &self.id),
+        ) {
+            let _ = std::fs::remove_dir(own);
+        }
     }
 }
 

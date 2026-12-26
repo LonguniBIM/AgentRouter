@@ -7,10 +7,12 @@
 
 use crate::journal::Journal;
 use crate::lock::WriterLock;
+use crate::marks::{self, Owner};
 use crate::paths::DataRoot;
 use crate::schema::{self, SchemaVersion};
 use crate::{Error, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -572,19 +574,28 @@ impl Store {
 
     /// Re-login step 1 (§5.4): records `g<N+1>` of a managed account, **unpromoted**, before its
     /// folder exists, so an interrupted re-login is always found at the next start. N is the
-    /// highest generation ever recorded for the account. No catalog change: the revision stays.
+    /// highest generation recorded for the account or existing in its folder (D75): after an
+    /// older backup was restored, a folder can hold a login that was promoted later. No catalog
+    /// change: the revision stays.
     pub fn begin_generation(&self, id: &str, now: i64) -> Result<u32> {
         self.require_writer()?;
         let a = self.account(id)?;
         if a.kind != "managed" {
             return Err(Error::Invalid(format!("{id} is not a managed account")));
         }
+        let dir = self.root.managed_account_dir(&a.provider, id)?;
+        let on_disk = marks::generations_on_disk(&dir)?;
         let tx = self.conn.unchecked_transaction()?;
-        let n: u32 = tx.query_row(
-            "SELECT IFNULL(MAX(n), 0) + 1 FROM generation WHERE account_id = ?1",
+        let recorded: u32 = tx.query_row(
+            "SELECT IFNULL(MAX(n), 0) FROM generation WHERE account_id = ?1",
             [id],
             |r| r.get(0),
         )?;
+        let n = on_disk
+            .into_iter()
+            .fold(recorded, u32::max)
+            .checked_add(1)
+            .ok_or_else(|| Error::Invalid(format!("{id}: no free generation number")))?;
         tx.execute(
             "INSERT INTO generation (account_id, n, promoted_at, created_at, updated_at)
              VALUES (?1, ?2, NULL, ?3, ?3)",
@@ -665,6 +676,17 @@ impl Store {
         Ok(())
     }
 
+    /// Forgets an **unpromoted** generation whose folder this process did not create: only the
+    /// row goes, no folder is touched (D75).
+    pub fn forget_generation(&self, id: &str, n: u32) -> Result<()> {
+        self.require_writer()?;
+        self.conn.execute(
+            "DELETE FROM generation WHERE account_id = ?1 AND n = ?2 AND promoted_at IS NULL",
+            params![id, n],
+        )?;
+        Ok(())
+    }
+
     /// Start-up cleanup (§5.4): while holding the writer lock, delete every generation recorded
     /// with `promotedAt = null`. Login children run in the writer's kill-on-close Job Object and
     /// only the writer runs them, so none of them can still be running. Returns what was deleted;
@@ -688,46 +710,189 @@ impl Store {
         Ok(done)
     }
 
-    /// Start-up cleanup of an interrupted Add (D33, Q42): the catalog row of a new account is
+    /// Start-up cleanup of an interrupted Add (D33, D75): the catalog row of a new account is
     /// written only once its identity is known, so an Add killed during its login leaves
-    /// `profiles\<provider>\<id>\` with no record. While holding the writer lock (no Add can
-    /// run), delete every folder directly under `profiles\codex\` and `profiles\agy\` whose
-    /// name is a valid id that is not in the catalog, hidden accounts included. Anything else is
-    /// left alone: files, names that are not ids, and reparse points (never followed). Returns
-    /// the deleted paths, relative to `profiles\`; one that could not be deleted is tried again
-    /// next time.
-    pub fn cleanup_orphan_profiles(&self) -> Result<Vec<String>> {
+    /// `profiles\<provider>\<id>\` with no row. While holding the writer lock (no Add can run),
+    /// delete such a folder **only** if it has a valid `.aq-adding` that names this provider and
+    /// id, and nothing named `.aq-owner`. Every other folder is kept, since after a recovery it
+    /// can hold a login that is still wanted ([`Store::kept_folders`]). Links are never followed.
+    /// Returns the deleted paths, relative to `profiles\`; one that could not be deleted keeps
+    /// its mark and is tried again next time.
+    pub fn cleanup_interrupted_adds(&self) -> Result<Vec<String>> {
         self.require_writer()?;
-        let known: std::collections::HashSet<String> =
-            self.accounts()?.into_iter().map(|a| a.id).collect();
+        let known = self.all_ids()?;
         let mut done = Vec::new();
-        for pdir in ["codex", "agy"] {
-            let base = self.root.profiles_dir().join(pdir);
-            let entries = match std::fs::read_dir(&base) {
-                Ok(e) => e,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(e.into()),
+        for e in marks::profile_entries(&self.root)? {
+            let provider = match e.provider_dir {
+                "codex" => "codex",
+                _ => "antigravity",
             };
-            for entry in entries.flatten() {
-                let Ok(name) = entry.file_name().into_string() else {
-                    continue;
-                };
-                let path = entry.path();
-                if known.contains(&name)
-                    || crate::paths::validate_id(&name).is_err()
-                    || crate::paths::is_reparse_point(&path)
-                    || !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir())
-                    || self.root.check_under_root(&path).is_err()
-                {
-                    continue;
-                }
-                if crate::fsutil::remove_dir_all_if_exists(&path).is_ok() {
-                    done.push(format!("{pdir}\\{name}"));
-                }
+            if !e.real_dir
+                || crate::paths::validate_id(&e.name).is_err()
+                || known.contains(&e.name)
+                || marks::adding(&e.path) != Some((provider.into(), e.name.clone()))
+                || !marks::is_absent(&e.path.join(marks::OWNER))
+                || self.root.check_under_root(&e.path).is_err()
+            {
+                continue;
+            }
+            if remove_added(&e.path).is_ok() {
+                done.push(format!("{}\\{}", e.provider_dir, e.name));
             }
         }
         Ok(done)
     }
+
+    /// Every folder directly under `profiles\codex\` and `profiles\agy\` that no managed
+    /// account uses (§5.4): listed in Manage, never deleted by the app.
+    pub fn kept_folders(&self) -> Result<Vec<PathBuf>> {
+        let used: std::collections::HashSet<(Option<&str>, String)> = self
+            .accounts()?
+            .into_iter()
+            .filter(|a| a.kind == "managed")
+            .map(|a| (crate::paths::provider_dir(&a.provider), a.id))
+            .collect();
+        Ok(marks::profile_entries(&self.root)?
+            .into_iter()
+            .filter(|e| {
+                e.real_dir && !used.contains(&(Some(e.provider_dir), e.name.to_ascii_lowercase()))
+            })
+            .map(|e| e.path)
+            .collect())
+    }
+
+    /// Every id the catalog uses, whatever the state of its row.
+    fn all_ids(&self) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM account")?;
+        let v = stmt.query_map([], |r| r.get(0))?;
+        Ok(v.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// A new id and label (§5.10 *New ids*): the old form `<id_prefix><n>` plus 16 hex digits
+    /// from `draw`. `n` is the smallest number no row of the provider uses, in its label or its
+    /// id. A candidate is taken if a row uses it, or if any name under either provider folder
+    /// starts with it, compared without case; it is then drawn again.
+    pub fn new_id(
+        &self,
+        provider: &str,
+        id_prefix: &str,
+        label_prefix: &str,
+        draw: &dyn Fn() -> u64,
+    ) -> Result<(String, String)> {
+        let rows: Vec<(String, String, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, provider, label FROM account")?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let n = (1u32..)
+            .find(|n| {
+                let (base, label) = (format!("{id_prefix}{n}"), format!("{label_prefix}{n}"));
+                !rows.iter().any(|(id, p, l)| {
+                    (p == provider && *l == label)
+                        || id
+                            .strip_prefix(&base)
+                            .is_some_and(|r| r.is_empty() || r.starts_with('-'))
+                })
+            })
+            .expect("the number of accounts is finite");
+        let names: Vec<String> = marks::profile_entries(&self.root)?
+            .into_iter()
+            .map(|e| e.name.to_lowercase())
+            .collect();
+        for _ in 0..NEW_ID_DRAWS {
+            let id = format!("{id_prefix}{n}-{:016x}", draw());
+            if !rows.iter().any(|(r, _, _)| *r == id) && !names.iter().any(|x| x.starts_with(&id)) {
+                crate::paths::validate_id(&id)?;
+                return Ok((id, format!("{label_prefix}{n}")));
+            }
+        }
+        Err(Error::Invalid("no free account id was found".into()))
+    }
+
+    /// The owner mark a row's login folder must carry (§5.4).
+    pub fn owner_of(a: &AccountRow) -> Owner {
+        Owner {
+            provider: a.provider.clone(),
+            id: a.id.clone(),
+            h: marks::identity_hash(&a.provider, &a.stable_identity),
+        }
+    }
+
+    /// Whether the login folder of a managed account is proven for it (§5.4).
+    pub fn folder_proven(&self, a: &AccountRow) -> bool {
+        a.kind == "managed"
+            && self
+                .root
+                .managed_account_dir(&a.provider, &a.id)
+                .is_ok_and(|d| marks::proven(&self.root, &d, &Self::owner_of(a)))
+    }
+
+    /// Whether a valid owner mark says that the folder of `a` holds another account's login.
+    pub fn folder_of_another(&self, a: &AccountRow) -> bool {
+        a.kind == "managed"
+            && self
+                .root
+                .managed_account_dir(&a.provider, &a.id)
+                .ok()
+                .and_then(|d| marks::owner(&d))
+                .is_some_and(|o| o != Self::owner_of(a))
+    }
+
+    /// After a read of the active generation `n` returned the account's own verified identity
+    /// (§5.4): mark a folder of an older build, but only if it cannot also hold another login.
+    /// That is so when the data root has no `recovery\` folder, or `<id>\` has no other
+    /// generation. Returns whether the folder has a mark now; a failure is tried at the next read.
+    pub fn mark_after_read(&self, id: &str, n: u32) -> Result<bool> {
+        self.require_writer()?;
+        let a = self.account(id)?;
+        if a.kind != "managed" || a.active_generation != Some(n) {
+            return Ok(false);
+        }
+        let dir = self.root.managed_account_dir(&a.provider, id)?;
+        if !marks::is_absent(&dir.join(marks::OWNER)) {
+            return Ok(true); // never changed
+        }
+        let alone = || Ok::<_, Error>(marks::generations_on_disk(&dir)? == [n]);
+        if !marks::is_absent(&self.root.recovery_root()) && !alone()? {
+            return Ok(false);
+        }
+        marks::write_owner(&dir, &Self::owner_of(&a))?;
+        Ok(true)
+    }
+}
+
+/// More draws than any real run needs; a generator that only repeats itself ends in an error.
+const NEW_ID_DRAWS: u32 = 1000;
+
+/// 8 bytes from the operating system's random generator. (The first 6 bytes of a version 4 UUID
+/// are random without fixed bits.)
+pub fn os_random() -> u64 {
+    let (a, b) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    let mut x = [0u8; 8];
+    x[..4].copy_from_slice(&a.as_bytes()[..4]);
+    x[4..].copy_from_slice(&b.as_bytes()[..4]);
+    u64::from_be_bytes(x)
+}
+
+/// Deletes a folder that an unfinished Add made. The `.aq-adding` mark goes last, so an
+/// interrupted deletion is finished at the next start.
+pub fn remove_added(dir: &Path) -> std::io::Result<()> {
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        if e.file_name() == marks::ADDING {
+            continue;
+        }
+        if e.file_type()?.is_dir() {
+            std::fs::remove_dir_all(e.path())?;
+        } else {
+            // Files, and links whatever they point to.
+            std::fs::remove_file(e.path()).or_else(|_| std::fs::remove_dir(e.path()))?;
+        }
+    }
+    crate::fsutil::remove_file_if_exists(&dir.join(marks::ADDING))?;
+    std::fs::remove_dir(dir)
 }
 
 /// One row of `generation`.

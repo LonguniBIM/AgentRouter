@@ -114,6 +114,8 @@ pub struct Runtime {
     pub versions: HashMap<Provider, String>,
     cycle: Option<Cycle>,
     cycles: u64,
+    /// Accounts whose last successful look at the folder found another account (§5.4).
+    foreign: BTreeSet<String>,
     /// The GUI coordinator writes the routing target (§4.3); a headless producer does not.
     pub routing: bool,
 }
@@ -177,6 +179,7 @@ impl Runtime {
             versions,
             cycle: None,
             cycles: 0,
+            foreign: BTreeSet::new(),
             routing: false,
         };
         let interval = rt.interval();
@@ -454,6 +457,39 @@ impl Runtime {
         })
     }
 
+    /// Whether the account's login folder holds another account, by its last read (§5.4). A later
+    /// read that fails for another reason does not change the answer.
+    pub fn foreign(&self, id: &str) -> bool {
+        self.foreign.contains(id)
+            || attempt_of(&self.model, id) == Some(AttemptStatus::IdentityChanged)
+    }
+
+    /// What a finished read of an account says about its login folder (§5.4): whose login it is,
+    /// and for a folder of an older build the owner mark.
+    fn note_owner(&mut self, f: &Finished, generation: u32) {
+        let read = match &f.result {
+            Err(ReadError::IdentityChanged) => {
+                self.foreign.insert(f.unit.clone());
+                return;
+            }
+            Err(ReadError::Auth(_)) => {
+                self.foreign.remove(&f.unit); // no login at all: Re-login makes a new one
+                return;
+            }
+            Err(_) => return,
+            Ok((Observation::Codex(o), _)) => o.account.identity.stable().map(|s| s.key()),
+            Ok((Observation::Agy(o), _)) => Some(o.key()),
+        };
+        let Ok(a) = self.store.account(&f.unit) else {
+            return; // a default login
+        };
+        if read.as_ref() == Some(&a.stable_identity) {
+            self.foreign.remove(&f.unit);
+            // A failure is tried again after the next read.
+            let _ = self.store.mark_after_read(&f.unit, generation);
+        }
+    }
+
     /// The folder of a catalog profile, validated at every use (§6.4).
     pub(crate) fn profile_dir(&self, a: &AccountRow) -> std::result::Result<PathBuf, ReadError> {
         match (&a.external_path, a.active_generation) {
@@ -654,6 +690,7 @@ impl Runtime {
                     c.started.elapsed().as_millis();
                 c.failed += usize::from(f.result.is_err());
             }
+            self.note_owner(&f, generation);
             self.publish(&f, generation, now)?;
             self.reload()?;
             self.route(now)?;

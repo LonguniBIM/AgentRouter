@@ -61,6 +61,8 @@ pub trait Shell {
     fn tooltip(&mut self, _text: &str) {}
     fn toasts_checked(&mut self, _on: bool) {}
     fn toast(&mut self, _title: &str, _text: &str) {}
+    /// Shows an existing folder in Explorer.
+    fn open_folder(&mut self, _path: &std::path::Path) {}
     /// Opens the folder picker; the path arrives later.
     fn pick_folder(&mut self, _ctx: &egui::Context) -> Option<Receiver<PathBuf>> {
         None
@@ -178,6 +180,10 @@ impl App {
             self.backend
                 .send(Cmd::Settings(Box::new(self.settings.clone())));
         }
+    }
+
+    pub(crate) fn open_folder(&mut self, p: &std::path::Path) {
+        self.shell.open_folder(p);
     }
 
     fn sync(&mut self) {
