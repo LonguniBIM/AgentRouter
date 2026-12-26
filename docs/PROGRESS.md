@@ -122,9 +122,8 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - Version 0.2.0; release notes `docs/release/RELEASE-NOTES-0.2.md`. They name `bin\uninstall.cmd` (D66) and carry the D55 note.
     - Package `ai-quota-0.2.0-windows-x64.zip` (SHA-256 `8799DFDE…86C6`) ships `codex.exe` and `uninstall.cmd`.
     - On that package these pass: T23–T25, T36 (D47), T48 (with a new upgrade from the v0.1.0 package and back), T51, T53 and T57. Store suites 59/59, `m8_release` 16/16.
-    - Also passing: `check.ps1` (345 passed), `cargo audit` (no vulnerability) and `cargo deny check`.
+    - Also passing: `check.ps1` (345 passed), `cargo audit` (no vulnerability), `cargo deny check`, and V2 on the packaged window. V9 on the packaged window passes 1 of 2 runs: run 1 missed one Antigravity makespan sample by 225 ms while other programs ran; run 2 passed (memory spread 2.69%).
     - Still to do before the tag:
-      - V2 and V9 on the packaged window (in the report);
       - the D67 round trip on the real User PATH with the Owner present (`scripts/m8/d67-round-trip.ps1`);
       - the PLAN §7.4 read-only check against the real CLIs.
 
