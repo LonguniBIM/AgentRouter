@@ -1,0 +1,25 @@
+# M5b · Delete an account — Owner decisions (2026-12-26)
+
+**Source.** The Owner asked for an option to delete an added account, for Codex and Antigravity. Questions Q76–Q84 were put to the Owner on 2026-12-26 with a recommendation for each. The Owner's words: "Duyệt cả 9" ("Approve all 9"). The proposals are restated here as decisions.
+
+SPEC and PLAN 5.11 were not edited. Amendment A11 ([AMD-20261226-21](../AMD-20261226-21-A11-Delete-Account.md)) carries the decisions into SPEC/PLAN 5.12; it needs its own approval.
+
+| Id | Question | Decision |
+|---|---|---|
+| **D68** | Q76: what a managed deletion removes | The whole folder `profiles\<provider>\<id>\`, older logins included, and the account's name, opt-ins, readings and learning history. It cannot be undone. The app does not sign out at OpenAI or Google, and the dialog says so. |
+| **D69** | Q77: registered folders and the `Desktop` card | A registered folder (Codex or Antigravity) is only taken off the list; the folder is not touched. The `Desktop` card cannot be deleted. |
+| **D70** | Q78: what stays | A "deleted" row without email, holding only a hash of the identity, and the wake and reset history. The id is never used again. Adding the same account again does not bypass a paused wake or a reset with an unknown outcome. No schema change. |
+| **D71** | Q79: the shim target, or auto-switch or wake on | Allowed. The opt-ins go, and another target is chosen. With none left, `codex` uses the default login. |
+| **D72** | Q80: when a deletion is refused | A wake or reset in progress; a reset with an unknown outcome; Add, Re-login or Register running; a program with a file open in the login folder. The app asks the user to close Codex and try again. No forced deletion. |
+| **D73** | Q81: the interface | "Delete…" in the card menu and in Manage, hidden accounts included; "Remove from list…" for a registered folder. The dialog gives the name, the label and the masked email, and defaults to Cancel. |
+| **D74** | Q82: an `aq` command | None. Only in the window. |
+| **D75** | Q83: the start-up cleanup after a recovery (defect below) | Fixed in A11: start-up deletes only folders that the app itself marked as an interrupted Add or as being deleted. |
+| **D76** | Q84: the release | v0.2.1, before M7. Push, PR and release each still need the Owner's yes. |
+
+## The defect behind D75
+
+It is in v0.2.0. The D33 cleanup deletes every folder under `profiles\<provider>\` whose id is not in the catalog. After a state recovery that starts empty, that is every managed login, although the recovery screen says "Account folders stay on disk".
+
+- **Reproduced** on 2026-12-26 with a temporary test on fakes in a temporary data root: one managed Codex account, a corrupt `state.db`, "Start empty". The folder was there before the choice and was gone once the window was in normal mode. The test was removed; T59 replaces it.
+- **By reading the code, not run:** restoring a backup older than an Add loses that account's login in the same way.
+- **Until the fix is released:** do not choose "Start empty".
