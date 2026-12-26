@@ -14,7 +14,7 @@ SPEC and PLAN 5.11 were not edited. Amendment A11 ([AMD-20261226-21](../AMD-2026
 | **D73** | Q81: the interface | "Delete…" in the card menu and in Manage, hidden accounts included; "Remove from list…" for a registered folder. The dialog gives the name, the label and the masked email, and defaults to Cancel. |
 | **D74** | Q82: an `aq` command | None. Only in the window. |
 | **D75** | Q83: the start-up cleanup after a recovery (defect below) | Fixed in A11: start-up deletes only folders that the app itself marked as an interrupted Add or as being deleted. |
-| **D76** | Q84: the release | v0.2.1, before M7. Push, PR and release each still need the Owner's yes. |
+| **D76** | Q84: the release | v0.2.1, before M7. Push, PR and release each still need the Owner's yes. Confirmed on 2026-12-26 by Q85 (ship the D75 fix alone first?): "Phát hành chung" ("Release together"). |
 
 ## The defect behind D75
 

@@ -254,6 +254,6 @@ Complete files: S-r2 and P-r2. They are candidates, rebuilt from the approved 5.
 2. The Owner approves A11 by the exact hashes in [AMD §4](AMD-20261226-21-A11-Delete-Account.md). This counter-review does not replace that approval.
 3. Only then does the implementation start, with slice 1.
 
-**One optional choice for the Owner (Q85), which blocks nothing:** v0.2.0 still erases managed logins after "Start empty". Slice 1 fixes that and could be released alone, before the delete feature. Without an answer, D76 stands and everything ships together as v0.2.1.
+**Q85, answered by the Owner on 2026-12-26:** v0.2.0 still erases managed logins after "Start empty". Slice 1 fixes that and could have been released alone, before the delete feature. The Owner chose "Phát hành chung" ("Release together"): D76 stands and everything ships together as v0.2.1.
 
 **Not verified:** no product test was run for this response, because no product code exists yet. The limits of the probes are listed in C13.
