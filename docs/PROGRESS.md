@@ -89,7 +89,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - **Window switches (D40), built on fakes (2026-12-25):** "Auto-switch" in the card menu of managed Codex accounts, the "Route `codex` through AI Quota" switch in a new Settings dialog (the same code as `aq shim`), the D56 auto-refresh note, and the shim target accent on its card (D64). See `docs/review/evidence/M6a-D40-window-switches.md`.
   - **Shim packaging (D47), built on fakes (2026-12-25):** the package ships the shim as `codex.exe` (installed as `bin\codex.exe`, listed in `SHA256SUMS`); the installer never adds the PATH entry; the new `uninstall.cmd` runs `aq shim disable` before it deletes anything and keeps the data. The shim now reads `capability-overrides.json` (D51). The window's switch is available in an installed build. See `docs/review/evidence/D47-shim-packaging.md`; Q73–Q75 were answered as **D65–D67** (D65 is in code). Amendment **A10** carries them into SPEC/PLAN 5.11; the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-20-A10-Approval.md`), so SPEC/PLAN 5.11 are authoritative.
   - T25 on the release package was failing before D47. Its two findings are fixed: a false positive in the rule, and the user name masked in `V6a-result.md`. `m8-e2e.ps1` now passes in full.
-  - PR #12 merged as `c467bde` (2026-12-26). The release notes that name `bin\uninstall.cmd` are written (M8 v0.2, below); the D67 round trip is still to run with the Owner. The opt-in cadence (D46) is built with M6b, see below.
+  - PR #12 merged as `c467bde` (2026-12-26). The release notes that name `bin\uninstall.cmd` are written (M8 v0.2, below); the D67 round trip passed with the Owner on 2026-12-26. The opt-in cadence (D46) is built with M6b, see below.
 - [x] **M6b · Wake** — the gates are V3–V5. Exit criteria met (2026-12-25); PR #10 merged as `0608208`.
   - **Built and tested on fakes (2026-12-25), branch `claude/sharp-haslett-a769ca`:** T34 (all 19 cases), T35, T27 with D7, V3 on fakes and the D46 cadence pass in temporary data roots; `scripts/check.ps1` exits 0 (316 passed). See `docs/review/evidence/M6b-wake-report.md`.
   - **Wake is on in the shipped matrix for codex 0.179.0** (V3 and V4 PASS) **and agy 1.6.4** (V5 PASS), by **D62** (2026-12-25), and off for every other version. Each account still has to opt in, and only managed accounts can (SPEC §4.1, A2): the `Desktop` card and registered folders are never woken.
@@ -123,9 +123,8 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
     - Package `ai-quota-0.2.0-windows-x64.zip` (SHA-256 `8799DFDE…86C6`) ships `codex.exe` and `uninstall.cmd`.
     - On that package these pass: T23–T25, T36 (D47), T48 (with a new upgrade from the v0.1.0 package and back), T51, T53 and T57. Store suites 59/59, `m8_release` 16/16.
     - Also passing: `check.ps1` (345 passed), `cargo audit` (no vulnerability), `cargo deny check`, and V2 on the packaged window. V9 on the packaged window passes 1 of 2 runs: run 1 missed one Antigravity makespan sample by 225 ms while other programs ran; run 2 passed (memory spread 2.69%).
-    - Still to do before the tag:
-      - the D67 round trip on the real User PATH with the Owner present (`scripts/m8/d67-round-trip.ps1`);
-      - the PLAN §7.4 read-only check against the real CLIs.
+    - With the Owner on 2026-12-26: the D67 round trip on the real User PATH **passed** (byte-identical, no restore needed), and the PLAN §7.4 read-only check passed for the default logins and a managed Antigravity account. A managed or registered Codex account is recorded as unverified.
+    - Still to do: push, PR, merge, tag `v0.2.0` and the GitHub release, each with the Owner's yes.
 
 
 **Gate V10** (Antigravity login isolation) is Owner-run, per new `agy` version, with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true`. `agy` 1.6.3 is PASS (`docs/review/evidence/V10-result.md`), and so is 1.6.4 (`docs/review/evidence/V10-result-agy-1.6.4.md`); `agy` 1.6.2 is not tested. After `agy` updates itself, profiles stay unread until V10 passes on the new version.
