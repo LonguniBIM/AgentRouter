@@ -2,9 +2,9 @@
 
 **Trigger:** the Owner asked for an option to delete an added account, for Codex and Antigravity. On 2026-12-26 the Owner approved all nine proposals Q76–Q84 ("Duyệt cả 9"). They are decisions **D68–D76** ([M5b-owner-decisions.md](evidence/M5b-owner-decisions.md)).
 
-**Revision 4.** It answers [final review round 2](RESP-20261226-24-A11-Final-Round-2.md) of revision 3 ("Revision required": three findings closed, four open), and only changes what those four need. Round 1 is answered [here](RESP-20261226-23-A11-Final-Round-1.md). Earlier revisions are kept in [A11-r1/](A11-r1/), [A11-r2/](A11-r2/) and [A11-r3/](A11-r3/). D68–D76 stand, except as changed by D77–D79 (§1a).
+**Revision 5.** It answers [final review round 3](RESP-20261226-25-A11-Final-Round-3.md) of revision 4 ("Revision required": only DR-006 open) and changes only the takeover of a recovery that an older build began. Earlier answers: [round 1](RESP-20261226-23-A11-Final-Round-1.md), [round 2](RESP-20261226-24-A11-Final-Round-2.md). Earlier revisions are kept in [A11-r1/](A11-r1/), [A11-r2/](A11-r2/), [A11-r3/](A11-r3/) and [A11-r4/](A11-r4/). D68–D76 stand, except as changed by D77–D79 (§1a).
 
-**Status:** CANDIDATE, pending final review round 3 and Owner approval. On 2026-12-26 the Owner approved revision 2 by hash together with the review that rejected it; asked about this, the Owner chose to correct the design first. So that approval was not used. The approved SPEC and PLAN 5.11 (A10) stay authoritative and unchanged. No code is written yet.
+**Status:** CANDIDATE, pending final review round 4 (an extension by the Owner, for DR-006 only) and Owner approval. On 2026-12-26 the Owner approved revision 2 by hash together with the review that rejected it; asked about this, the Owner chose to correct the design first. So that approval was not used. The approved SPEC and PLAN 5.11 (A10) stay authoritative and unchanged. No code is written yet.
 
 ## 0. Package
 
@@ -26,7 +26,7 @@ The Owner agreed to all three on 2026-12-26 ("Đồng ý cả ba"). They are **D
 | **Q87** | **"The id is never used again" (D70) gets an exact limit.** It holds while any record or folder of the id is left. If all are lost, a repeat needs an equal 64-bit random number (at most `m`/2^64 for `m` lost ids). | No program can remember an id when every trace of it is gone. |
 | **Q88** | **A login folder is deleted only if the app can prove whose it is** (narrows D68). For an account that was already signed out when v0.2.1 is installed, only the card goes. The dialog says so, the folder stays, and Manage lists it. | The other choice is to risk deleting another account's login. |
 
-These answers do not approve the files of §4; that is a separate step after final review round 3.
+These answers do not approve the files of §4; that is a separate step after final review round 4.
 
 ## 1. What needs your attention
 
@@ -38,6 +38,7 @@ These details were settled while drafting; Q76–Q84 did not spell them out.
 - **What "in use" covers.** A `codex` started through the shim or `aq run codex` always counts until it ends. Any other program counts while it has a file or folder inside the login folder open. A program that only knows the path, with nothing open, is not detected and loses its login; the dialog asks the user to close such sessions first.
 - **After a recovery, wake can ask once more.** If two sources contradict each other about when the last wake was sent, the unit is paused until the user confirms.
 - **The v0.2.0 window shows an error after the upgrade**, not the board. This is what keeps it from continuing an unfinished upgrade.
+- **A recovery that v0.2.0 began is built again by v0.2.1.** The window offers "Rebuild from the saved copies". The database that v0.2.0 made is kept in the recovery folder, not used. Do not let v0.2.0 finish such a recovery first.
 - **An older defect is fixed with it.** In v0.2.0, after an older backup is restored, *Re-login* can delete a newer login folder of the same account ([C14](evidence/C14-a11-r3-probes.md), R5). Until v0.2.1: do not use Re-login after restoring an older backup.
 - **An unlisted login folder without the app's mark now stays on disk (D75).** This includes the leftovers of an Add interrupted under v0.2.0. Manage lists these folders; the app does not delete them.
 
@@ -51,7 +52,7 @@ These details were settled while drafting; Q76–Q84 did not spell them out.
 | SPEC §5.9, §5.10 (new) | D68–D74 | The whole flow: what goes, what stays, refusals, steps, dialog. |
 | SPEC §4.3 | D72 | The lease: a `codex` started by the app keeps its login folder from being deleted. |
 | SPEC §5.6, §5.10, §6.7 NORMALIZE | D70 | The wake guard belongs to provider, identity and group. There is one gate per key; it moves to the new id when the account is added again. Only W8 or the provider's report opens it. |
-| SPEC §6.7 schema policy, *Journal format 2*, steps 4, 6 and 8, R6–R10, Rollback | D75, Q86 | Schema number 1.1; no activation of a build older than v0.2.1; a journal that older builds refuse to read, so that they cannot continue an upgrade or a recovery of v0.2.1. |
+| SPEC §6.7 schema policy, *Journal format 2*, steps 4, 6 and 8, R6–R10, Rollback | D75, Q86 | Schema number 1.1; no activation of a build older than v0.2.1; a journal that older builds refuse to read, so that they cannot continue an upgrade or a recovery of v0.2.1. A recovery of an older build is built again, never converted. |
 | SPEC §7 | — | Names the current PLAN instead of 5.1. |
 | SPEC §6.2 | D72 | A deletion takes the exclusive admission lock, so it cannot meet a launch, wake or reset halfway. |
 | SPEC §6.5 `pick` | D68 | A returned `codexHome` stays usable **until the account is deleted**. |
@@ -77,5 +78,5 @@ Approving A11 means approving the exact files below by SHA-256. The build starts
 
 | File | SHA-256 |
 |---|---|
-| S5.12 SPEC-AI-Quota-5.12-candidate.md | `3C95625DED7E61033BDD033CC8A59FA918F2C3FC1620D8FB7936AF2BE8F628EB` |
-| P5.12 PLAN-AI-Quota-5.12-candidate.md | `05E7487FE4E8D64A43032E6A9DA60F1722F694DFB42B58E7388E86FA4AD3D186` |
+| S5.12 SPEC-AI-Quota-5.12-candidate.md | `AD7C2BE7FB20A0A4FEDF1047DCF37A650D2098031464549DE507E47318AD134D` |
+| P5.12 PLAN-AI-Quota-5.12-candidate.md | `CE17E73D9C5C95F121C2AD2221EF9039E2E6AFC3856BF6978BCA1ACA4A16A6CB` |

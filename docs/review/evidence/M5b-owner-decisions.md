@@ -34,3 +34,7 @@ It is in v0.2.0. The D33 cleanup deletes every folder under `profiles\<provider>
 | **D77** | Q86: rollback | No activation of a build older than v0.2.1. The schema number becomes 1.1 with `min_writer_minor = 1`; tables and columns stay. Replaces "No schema change" in D70 to that extent. |
 | **D78** | Q87: the limit of D70 | An id is not given again while any record or folder of it is left. If all are lost, a chance of at most `m`/2^64 for `m` lost ids is accepted. |
 | **D79** | Q88: narrows D68 | A login folder is deleted only if it is proven to belong to the account. Otherwise only the card goes, and the dialog says so first. |
+
+## Extension of the final review (2026-12-26)
+
+Final review round 3 ended ESCALATED with DR-006 as the only open finding. The Owner wrote: **"đồng ý gia hạn thêm đúng 1 vòng, chỉ review DR-006"** ("I agree to extend by exactly 1 round, reviewing DR-006 only"). So there is a round 4, for DR-006 only. This is not an approval of any file.
