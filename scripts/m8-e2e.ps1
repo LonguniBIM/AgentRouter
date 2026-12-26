@@ -4,8 +4,12 @@
 #
 # Every test uses its own temporary data root; nothing touches %LOCALAPPDATA%\AI-Quota,
 # ~/.codex or the real USERPROFILE. Output: target\m8\*.log.
+#
+# The v0.1 -> v0.2 upgrade test needs the v0.1.0 package (built from tag v0.1.0, or the released
+# zip extracted): pass its folder as -PreviousRelease. Without it that one test is skipped.
 param(
-    [switch]$SkipPackage  # reuse dist\ and target\package as they are
+    [switch]$SkipPackage,     # reuse dist\ and target\package as they are
+    [string]$PreviousRelease  # folder of the v0.1.0 package
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -18,6 +22,13 @@ $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).pack
     Where-Object name -eq 'aq-cli' | Select-Object -ExpandProperty version
 $env:AQ_RELEASE_DIR = Join-Path $repo "dist\ai-quota-$version"
 $env:AQ_E2E_DRIVER = Join-Path $repo 'target\package\release\aq-e2e-driver.exe'
+$skip = @()
+if ($PreviousRelease) {
+    $env:AQ_PREVIOUS_RELEASE_DIR = (Resolve-Path $PreviousRelease).Path
+} else {
+    Write-Warning 'No -PreviousRelease: the v0.1 -> v0.2 upgrade test is skipped.'
+    $skip = @('--skip', 't48_release_upgrade_from_the_v0_1_0_package')
+}
 $logs = Join-Path $repo 'target\m8'
 New-Item -ItemType Directory -Force $logs | Out-Null
 $failed = 0
@@ -26,10 +37,10 @@ try {
         --test m3_t53_recovery_files --test t57_blocked_recovery 2>&1 |
         Tee-Object (Join-Path $logs 'store-e2e.log')
     if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
-    cargo test -p aq-cli --test m8_release -- --ignored --test-threads=1 --nocapture 2>&1 |
+    cargo test -p aq-cli --test m8_release -- --ignored --test-threads=1 --nocapture @skip 2>&1 |
         Tee-Object (Join-Path $logs 'release-e2e.log')
     if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
 } finally {
-    Remove-Item Env:AQ_RELEASE_DIR, Env:AQ_E2E_DRIVER -ErrorAction SilentlyContinue
+    Remove-Item Env:AQ_RELEASE_DIR, Env:AQ_E2E_DRIVER, Env:AQ_PREVIOUS_RELEASE_DIR -ErrorAction SilentlyContinue
 }
 exit $failed
