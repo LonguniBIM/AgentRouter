@@ -38,3 +38,5 @@ It is in v0.2.0. The D33 cleanup deletes every folder under `profiles\<provider>
 ## Extension of the final review (2026-12-26)
 
 Final review round 3 ended ESCALATED with DR-006 as the only open finding. The Owner wrote: **"đồng ý gia hạn thêm đúng 1 vòng, chỉ review DR-006"** ("I agree to extend by exactly 1 round, reviewing DR-006 only"). So there is a round 4, for DR-006 only. This is not an approval of any file.
+
+**Second extension (2026-12-26).** Final review round 4 ended ESCALATED with one part of DR-006 open. The Owner wrote with it: **"đồng ý gia hạn thêm đúng 1 vòng"** ("I agree to extend by exactly 1 round"). So there is a round 5. This is not an approval of any file.
