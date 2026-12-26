@@ -1203,6 +1203,7 @@ impl eframe::App for App {
                 | Mode::Recovering
                 | Mode::Choose { .. }
                 | Mode::RecoveryBlocked(_)
+                | Mode::OldRecovery(_)
                 | Mode::Failed(_)
                 | Mode::Starting
         );

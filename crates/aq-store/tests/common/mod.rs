@@ -200,8 +200,10 @@ impl Fx<'_> {
     ) {
         self.c
             .execute(
-                "INSERT INTO wake_gate (unit, grp, state, attempt_id, window_end, suspend_reason, updated_at)
-                 VALUES (?1, '', ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO wake_gate (unit, grp, state, attempt_id, window_end, suspend_reason,
+                   updated_at, dispatch_boot_id, dispatch_tick)
+                 VALUES (?1, '', ?2, ?3, ?4, ?5, ?6, iif(?2 = 'blocked', 'boot-1', NULL),
+                   iif(?2 = 'blocked', ?4, NULL))",
                 params![unit, state, attempt, window_end, reason, EPOCH],
             )
             .unwrap();
@@ -274,8 +276,13 @@ pub fn make_backup(root: &DataRoot, f: impl FnOnce(&Fx)) -> String {
     f(&Fx { c: &conn });
     conn.execute("UPDATE meta SET recovery_state = 'ok'", [])
         .unwrap();
-    let p =
-        aq_store::backup::backup_connection(&conn, &root.backups_dir(), 100, NOW - 3600).unwrap();
+    let p = aq_store::backup::backup_connection(
+        &conn,
+        &root.backups_dir(),
+        aq_store::BUILD_SCHEMA.user_version(),
+        NOW - 3600,
+    )
+    .unwrap();
     p.file_name().unwrap().to_string_lossy().into_owned()
 }
 

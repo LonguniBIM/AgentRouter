@@ -204,10 +204,12 @@ pub fn decide_and_spawn<T>(
             return Ok((plan, t));
         }
     };
+    // Another major, or a state whose update was not activated (§6.7).
     if matches!(
         store.access(),
         Access::ReadOnly(ReadOnlyReason::OtherMajor { .. })
-    ) {
+    ) || store.found_schema() < BUILD_SCHEMA
+    {
         drop(store);
         let plan = pass(&real, Why::OtherMajor);
         let t = spawn(&plan);

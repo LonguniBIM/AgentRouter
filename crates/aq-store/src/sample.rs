@@ -15,6 +15,7 @@ impl Store {
         weekly_resets_at: Option<i64>,
     ) -> Result<()> {
         self.require_writer()?;
+        self.require_not_deleted(unit)?;
         self.conn().execute(
             "INSERT INTO sample (id, unit, grp, generation, observed_at, five_hour_remaining,
                                  weekly_remaining, five_hour_resets_at, weekly_resets_at, idle)

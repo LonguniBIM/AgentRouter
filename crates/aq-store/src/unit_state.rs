@@ -48,6 +48,7 @@ impl Store {
     /// same transaction, under the key `info`; readers that know only the windows ignore it.
     pub fn publish_with_info(&self, a: &Attempt, info: Option<&serde_json::Value>) -> Result<()> {
         self.require_writer()?;
+        self.require_not_deleted(&a.unit)?;
         let epoch = self
             .producer_epoch()
             .ok_or_else(|| Error::ReadOnly("no producer epoch".into()))?;
@@ -193,7 +194,8 @@ impl Store {
         let active: Option<u32> = self
             .conn()
             .query_row(
-                "SELECT active_generation FROM account WHERE id = ?1",
+                "SELECT active_generation FROM account
+                 WHERE id = ?1 AND substr(stable_identity, 1, 8) <> 'deleted:'",
                 [unit],
                 |r| r.get(0),
             )

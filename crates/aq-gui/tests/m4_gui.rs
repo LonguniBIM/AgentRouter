@@ -456,6 +456,8 @@ fn blocked_recovery_and_r6_screens() {
 fn t57_blocked_recovery_offers_try_again_and_start_over() {
     let blocked = |step, files: &[&str], start_over| {
         Mode::RecoveryBlocked(Blocked {
+            evidence: None,
+            rebuild: false,
             reason: "state.db changed after the manifest".into(),
             step,
             files: files.iter().map(|f| f.to_string()).collect(),
@@ -485,6 +487,74 @@ fn t57_blocked_recovery_offers_try_again_and_start_over() {
     h.get_by_label_contains("choose another backup");
     assert!(h.query_by_label("Start over").is_none());
     h.get_by_label("Try again");
+}
+
+/// T62: the screens of an old recovery and of lost evidence. Nothing happens without a click, and
+/// *Go on without the lost state* says what is given up.
+#[test]
+fn t62_takeover_screens() {
+    use aq_store::journal::{Gone, GoneFile};
+    use aq_store::recovery::OldLive;
+    let (mut h, b) = fixture_with(normal(), 1.0, |s| {
+        s.mode = Mode::OldRecovery(OldLive::Recognised);
+    });
+    h.get_by_label_contains("is recognised");
+    shot(&mut h, "state-recovery-old");
+    h.key_press(Key::F5);
+    h.run();
+    assert!(b.sent().is_empty(), "nothing happens without a click");
+    assert!(h.query_by_label("Try again").is_none());
+    assert!(h.query_by_label("Start over").is_none());
+    b.edit(|s| s.mode = Mode::OldRecovery(OldLive::NotRecognised));
+    h.run();
+    h.get_by_label_contains("not recognised");
+    h.get_by_label("Rebuild from the saved copies").click();
+    h.run();
+    assert_eq!(b.sent(), ["LeaveBlockedRecovery(Rebuild)"]);
+
+    let blocked = |evidence, rebuild, start_over| {
+        Mode::RecoveryBlocked(Blocked {
+            evidence,
+            rebuild,
+            reason: "evidence missing".into(),
+            step: if rebuild { RStep::R10 } else { RStep::R5 },
+            files: vec![],
+            start_over,
+        })
+    };
+    let gone = |name: &str, reason| GoneFile {
+        name: name.into(),
+        reason,
+    };
+    b.edit(|s| {
+        s.mode = blocked(
+            Some(vec![
+                gone("state.db", Gone::Changed),
+                gone("state.db-wal", Gone::Missing),
+            ]),
+            false,
+            false,
+        );
+    });
+    h.run();
+    h.get_by_label_contains("state.db (changed), state.db-wal (missing)");
+    h.get_by_label_contains("gives up everything that only the lost state knew");
+    shot(&mut h, "state-recovery-evidence");
+    assert!(h.query_by_label("Start over").is_none());
+    h.get_by_label("Try again");
+    h.get_by_label("Go on without the lost state").click();
+    h.run();
+    assert_eq!(b.sent(), ["LeaveBlockedRecovery(WithoutLost)"]);
+    // The files are back: nothing needs to be given up.
+    b.edit(|s| s.mode = blocked(Some(vec![]), false, true));
+    h.run();
+    assert!(h.query_by_label("Go on without the lost state").is_none());
+    h.get_by_label("Start over");
+    b.edit(|s| s.mode = blocked(None, true, false));
+    h.run();
+    h.get_by_label("Rebuild from the saved copies").click();
+    h.run();
+    assert_eq!(b.sent(), ["LeaveBlockedRecovery(Rebuild)"]);
 }
 
 /// Every empty state looks different, and so do the flows of Register and Add.

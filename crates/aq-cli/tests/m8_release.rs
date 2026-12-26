@@ -334,19 +334,19 @@ fn t23_release_another_folder_missing_cli_unsupported_version() {
 
 // --- T24 ------------------------------------------------------------------------------------
 
-/// Schema 1.1 of a later build: additive (a table) plus a constraint on a non-action table.
-const MIGRATE_1_1: &str = "
-CREATE TABLE note (id TEXT NOT NULL PRIMARY KEY, body TEXT);
-CREATE TRIGGER nickname_length_1_1 BEFORE UPDATE OF nickname ON account
-  WHEN NEW.nickname IS NOT NULL AND length(NEW.nickname) > 40
-  BEGIN SELECT RAISE(ABORT, 'schema 1.1: nickname longer than 40'); END;";
-
-/// Schema 1.2 of a later build: a new action invariant, so `min_writer_minor` rises to 2.
+/// Schema 1.2 of a later build: additive (a table) plus a constraint on a non-action table.
 const MIGRATE_1_2: &str = "
-CREATE TRIGGER action_generation_1_2 BEFORE INSERT ON action
+CREATE TABLE note (id TEXT NOT NULL PRIMARY KEY, body TEXT);
+CREATE TRIGGER nickname_length_1_2 BEFORE UPDATE OF nickname ON account
+  WHEN NEW.nickname IS NOT NULL AND length(NEW.nickname) > 40
+  BEGIN SELECT RAISE(ABORT, 'schema 1.2: nickname longer than 40'); END;";
+
+/// Schema 1.3 of a later build: a new action invariant, so `min_writer_minor` rises to 3.
+const MIGRATE_1_3: &str = "
+CREATE TRIGGER action_generation_1_3 BEFORE INSERT ON action
   WHEN NEW.generation > 1000
-  BEGIN SELECT RAISE(ABORT, 'schema 1.2: generation out of range'); END;
-UPDATE meta SET min_writer_minor = 2;";
+  BEGIN SELECT RAISE(ABORT, 'schema 1.3: generation out of range'); END;
+UPDATE meta SET min_writer_minor = 3;";
 
 /// The later build activates itself: the driver runs the activation procedure with its
 /// migrations (step 6), standing in for that build.
@@ -354,7 +354,7 @@ fn activate_later_build(lab: &Lab, v: &str, minor: u32, sql: &str) {
     install(lab, v);
     let mut req = activation_request(&lab.cfg.root, v);
     req["targetSchema"] = json!([1, minor]);
-    req["migrations"] = json!([{ "from": [1, 0], "to": [1, minor], "sql": sql }]);
+    req["migrations"] = json!([{ "from": [1, 1], "to": [1, minor], "sql": sql }]);
     let mut c = Command::new(driver_exe())
         .arg(req.to_string())
         .stdin(Stdio::piped())
@@ -453,45 +453,7 @@ fn first_install(lab: &Lab) {
     opt_in(&s);
 }
 
-/// T24, 1.0 → 1.1 (additive, no new action invariant) and back.
-#[test]
-#[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
-fn t24_release_upgrade_1_1_and_roll_back() {
-    let lab = seeded();
-    first_install(&lab);
-    activate_later_build(&lab, "0.2.1", 1, MIGRATE_1_1);
-    let root = &lab.cfg.root;
-    assert_eq!(bin_version(root).as_deref(), Some("0.2.1"));
-    assert_eq!(q1::<i64>(&db(root), "PRAGMA user_version"), 101);
-    assert_suspended(root);
-    later_build_writes(root, true);
-
-    // The 1.0 build opens it read-write: its headless refresh publishes.
-    let before: i64 = q1(&db(root), "SELECT count(*) FROM log");
-    aq_of(&lab, VERSION, &["read", "--refresh", "--provider", "codex"]).json();
-    assert!(q1::<i64>(&db(root), "SELECT count(*) FROM log") > before);
-    // A write by the 1.0 code that breaks a 1.1 constraint is refused by the database itself.
-    {
-        let (_w, s) = lab.writer();
-        assert!(s.is_writable());
-        let e = s
-            .set_nickname("codex-acc1", Some(&"x".repeat(41)), aq_store::now_epoch())
-            .unwrap_err();
-        assert!(e.to_string().contains("schema 1.1"), "{e}");
-        opt_in(&s);
-    }
-
-    // Roll back: the activation procedure towards this build, with no restore.
-    let o = aq_of(&lab, VERSION, &["activate", VERSION]);
-    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
-    assert_eq!(bin_version(root).as_deref(), Some(VERSION));
-    assert_eq!(q1::<i64>(&db(root), "PRAGMA user_version"), 101);
-    assert_suspended(root);
-    assert_later_rows_kept(root, true);
-    aq_of(&lab, VERSION, &["read", "--refresh", "--provider", "codex"]).json();
-}
-
-/// T24, 1.0 → 1.2 (a new action invariant raises `min_writer_minor`) and back.
+/// T24, 1.1 → 1.2 (additive, no new action invariant) and back.
 #[test]
 #[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
 fn t24_release_upgrade_1_2_and_roll_back() {
@@ -499,12 +461,50 @@ fn t24_release_upgrade_1_2_and_roll_back() {
     first_install(&lab);
     activate_later_build(&lab, "0.2.2", 2, MIGRATE_1_2);
     let root = &lab.cfg.root;
+    assert_eq!(bin_version(root).as_deref(), Some("0.2.2"));
     assert_eq!(q1::<i64>(&db(root), "PRAGMA user_version"), 102);
-    assert_eq!(q1::<i64>(&db(root), "SELECT min_writer_minor FROM meta"), 2);
+    assert_suspended(root);
+    later_build_writes(root, true);
+
+    // The 1.1 build opens it read-write: its headless refresh publishes.
+    let before: i64 = q1(&db(root), "SELECT count(*) FROM log");
+    aq_of(&lab, VERSION, &["read", "--refresh", "--provider", "codex"]).json();
+    assert!(q1::<i64>(&db(root), "SELECT count(*) FROM log") > before);
+    // A write by the 1.1 code that breaks a 1.2 constraint is refused by the database itself.
+    {
+        let (_w, s) = lab.writer();
+        assert!(s.is_writable());
+        let e = s
+            .set_nickname("codex-acc1", Some(&"x".repeat(41)), aq_store::now_epoch())
+            .unwrap_err();
+        assert!(e.to_string().contains("schema 1.2"), "{e}");
+        opt_in(&s);
+    }
+
+    // Roll back: the activation procedure towards this build, with no restore.
+    let o = aq_of(&lab, VERSION, &["activate", VERSION]);
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert_eq!(bin_version(root).as_deref(), Some(VERSION));
+    assert_eq!(q1::<i64>(&db(root), "PRAGMA user_version"), 102);
+    assert_suspended(root);
+    assert_later_rows_kept(root, true);
+    aq_of(&lab, VERSION, &["read", "--refresh", "--provider", "codex"]).json();
+}
+
+/// T24, 1.1 → 1.3 (a new action invariant raises `min_writer_minor`) and back.
+#[test]
+#[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
+fn t24_release_upgrade_1_3_and_roll_back() {
+    let lab = seeded();
+    first_install(&lab);
+    activate_later_build(&lab, "0.2.3", 3, MIGRATE_1_3);
+    let root = &lab.cfg.root;
+    assert_eq!(q1::<i64>(&db(root), "PRAGMA user_version"), 103);
+    assert_eq!(q1::<i64>(&db(root), "SELECT min_writer_minor FROM meta"), 3);
     assert_suspended(root);
     later_build_writes(root, false);
 
-    // The 1.0 build opens it read-only: reads work, a refresh (a write) is refused with exit 7.
+    // The 1.1 build opens it read-only: reads work, a refresh (a write) is refused with exit 7.
     let d = aq_of(&lab, VERSION, &["read"]).json();
     assert!(
         d["units"]
@@ -522,7 +522,7 @@ fn t24_release_upgrade_1_2_and_roll_back() {
         }
     }
 
-    // D25: the 1.0 build's own `aq activate` cannot write step 3, so it refuses before step 1
+    // D25: the 1.1 build's own `aq activate` cannot write step 3, so it refuses before step 1
     // with exit 7: no journal is published and nothing changes.
     let journal_before = format!("{:?}", journal(root));
     let o = aq_of(&lab, VERSION, &["activate", VERSION]);
@@ -538,21 +538,21 @@ fn t24_release_upgrade_1_2_and_roll_back() {
         aq_of(&lab, VERSION, &["read"]).json()["recoveryState"],
         "ok"
     );
-    assert_eq!(bin_version(root).as_deref(), Some("0.2.2"));
+    assert_eq!(bin_version(root).as_deref(), Some("0.2.3"));
 
-    // The rollback by the installed 1.2 build (the driver stands in for it): the activation
+    // The rollback by the installed 1.3 build (the driver stands in for it): the activation
     // procedure towards this build, with no restore.
     let mut req = activation_request(root, VERSION);
-    req["from"] = json!("0.2.2");
-    req["buildSchema"] = json!([1, 2]);
+    req["from"] = json!("0.2.3");
+    req["buildSchema"] = json!([1, 3]);
     let r = Held::start(req, "A1", json!(null)).finish(json!(null));
     assert_eq!(r["ok"], "done", "{r}");
     assert!(journal(root).unwrap().is_done());
     assert_eq!(bin_version(root).as_deref(), Some(VERSION));
-    assert_eq!(q1::<i64>(&db(root), "PRAGMA user_version"), 102);
+    assert_eq!(q1::<i64>(&db(root), "PRAGMA user_version"), 103);
     assert_suspended(root);
     assert_later_rows_kept(root, false);
-    // The 1.0 build opens it read-only: reads work, a write is refused.
+    // The 1.1 build opens it read-only: reads work, a write is refused.
     assert_eq!(
         aq_of(&lab, VERSION, &["read"]).json()["recoveryState"],
         "ok"
@@ -824,9 +824,9 @@ fn t25_release_package_fixtures_and_logs_hold_no_secrets() {
 fn t48_release_activation_procedure_quiesces_the_shipped_window() {
     let lab = seeded();
     install(&lab, VERSION);
-    install(&lab, "0.2.1");
+    install(&lab, "0.2.2");
     let root = lab.cfg.root.clone();
-    for to in [VERSION, "0.2.1", VERSION].iter() {
+    for to in [VERSION, "0.2.2", VERSION].iter() {
         // A window of the installed build is running (the first time: of the package).
         let gui = root.bin_dir().join("aq-gui.exe");
         let exe = if gui.exists() {
@@ -1398,23 +1398,29 @@ fn t36_release_package_ships_the_shim_and_uninstall_keeps_the_user_path() {
     );
 }
 
-/// The v0.1.0 package (`AQ_PREVIOUS_RELEASE_DIR`, built from tag `v0.1.0`).
+/// The v0.2.0 package (`AQ_PREVIOUS_RELEASE_DIR`, the released zip extracted).
 fn previous_release_dir() -> PathBuf {
     PathBuf::from(
         std::env::var_os("AQ_PREVIOUS_RELEASE_DIR")
-            .expect("AQ_PREVIOUS_RELEASE_DIR: the v0.1.0 package folder"),
+            .expect("AQ_PREVIOUS_RELEASE_DIR: the v0.2.0 package folder"),
     )
 }
 
-/// v0.2 over v0.1 (PLAN §7.2, §7.5): install the v0.1.0 package with its own `install.cmd`, then
-/// this package's. The data is kept, the shim lands in `bin\` but is not turned on, and
-/// automation stays suspended (OD-3). Roll back with `aq activate 0.1.0` (no restore within
-/// schema major 1): `bin\` then holds no shim, and the v0.1.0 build reads the same accounts.
+/// v0.2.1 over v0.2.0 (PLAN §7.5, D77): install the v0.2.0 package with its own `install.cmd`,
+/// then this package's. The data is kept and automation stays suspended (OD-3). There is no way
+/// back: both `aq.exe` refuse `activate 0.2.0` with exit 7 and change nothing.
 #[test]
 #[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
-fn t48_release_upgrade_from_the_v0_1_0_package_and_roll_back() {
+fn t48_release_upgrade_from_the_v0_2_0_package_and_no_way_back() {
     let lab = seeded();
     let root = lab.cfg.root.clone();
+    // The state as v0.2.0 writes it.
+    {
+        let c = Connection::open(root.state_db()).unwrap();
+        c.execute("UPDATE meta SET min_writer_minor = 0", [])
+            .unwrap();
+        c.pragma_update(None, "user_version", 100).unwrap();
+    }
     let units = |v: &str| {
         aq_of(&lab, v, &["read", "--refresh", "--provider", "codex"]).json()["units"]
             .as_array()
@@ -1424,10 +1430,9 @@ fn t48_release_upgrade_from_the_v0_1_0_package_and_roll_back() {
 
     let o = install_cmd(&lab, &previous_release_dir());
     assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
-    assert_eq!(bin_version(&root).as_deref(), Some("0.1.0"));
-    assert!(!root.bin_dir().join("codex.exe").exists());
+    assert_eq!(bin_version(&root).as_deref(), Some("0.2.0"));
     // The two managed accounts and the default login.
-    let n = units("0.1.0");
+    let n = units("0.2.0");
     assert_eq!(n, 3);
 
     let o = install_cmd(&lab, &release_dir());
@@ -1441,6 +1446,11 @@ fn t48_release_upgrade_from_the_v0_1_0_package_and_roll_back() {
     assert_eq!(bin_version(&root).as_deref(), Some(VERSION));
     assert!(journal(&root).unwrap().is_done());
     assert!(root.bin_dir().join("codex.exe").is_file());
+    assert_eq!(q1::<i64>(&db(&root), "PRAGMA user_version"), 101);
+    assert_eq!(
+        q1::<i64>(&db(&root), "SELECT min_writer_minor FROM meta"),
+        1
+    );
     assert_suspended(&root);
     assert_eq!(units(VERSION), n);
     let st = aq_of(&lab, VERSION, &["shim", "status"]);
@@ -1448,17 +1458,12 @@ fn t48_release_upgrade_from_the_v0_1_0_package_and_roll_back() {
     assert!(st.stdout.contains("shim present: yes"), "{}", st.stdout);
     assert!(st.stdout.contains("first in PATH: no"), "{}", st.stdout);
 
-    // Roll back, run with the aq.exe of the version being left.
-    let o = aq_of(&lab, VERSION, &["activate", "0.1.0"]);
-    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
-    assert_eq!(bin_version(&root).as_deref(), Some("0.1.0"));
-    assert!(journal(&root).unwrap().is_done());
-    assert!(!root.bin_dir().join("codex.exe").exists());
-    assert_eq!(units("0.1.0"), n);
-
-    // And forward again.
-    let o = aq_of(&lab, VERSION, &["activate", VERSION]);
-    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
-    assert_eq!(bin_version(&root).as_deref(), Some(VERSION));
+    let before = std::fs::read(root.activation_json()).unwrap();
+    for aq_exe in [VERSION, "0.2.0"] {
+        let o = aq_of(&lab, aq_exe, &["activate", "0.2.0"]);
+        assert_eq!(o.code, 7, "{aq_exe}: {} {}", o.stdout, o.stderr);
+        assert_eq!(std::fs::read(root.activation_json()).unwrap(), before);
+        assert_eq!(bin_version(&root).as_deref(), Some(VERSION), "{aq_exe}");
+    }
     assert_eq!(units(VERSION), n);
 }

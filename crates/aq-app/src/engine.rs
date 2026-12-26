@@ -13,11 +13,11 @@ use aq_providers::capabilities::{Cli, Matrix};
 use aq_providers::codex::LoginError;
 use aq_store::activation::{self, BlockedMode, Quiesce};
 use aq_store::hooks::NoHooks;
-use aq_store::journal::{Choice, Classification, Journal, JournalKind, JournalState};
+use aq_store::journal::{Choice, Classification, Journal, JournalState};
 use aq_store::lock::WriterLock;
 use aq_store::recovery;
 use aq_store::settings::Settings;
-use aq_store::store::RecoveryTrigger;
+use aq_store::store::{Access, ReadOnlyReason, RecoveryTrigger};
 use aq_store::{BUILD_SCHEMA, DataRoot, Error, OpenOutcome, Store};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -55,6 +55,9 @@ pub enum Mode {
     },
     /// D20: the user may try again, or start over while nothing was deleted.
     RecoveryBlocked(recovery::Blocked),
+    /// A recovery that a build before v0.2.1 left pending. Nothing is written until the user
+    /// chooses *Rebuild from the saved copies* (§6.7).
+    OldRecovery(recovery::OldLive),
     Failed(String),
 }
 
@@ -416,6 +419,27 @@ impl Worker {
         };
         match Store::open_writer(&root, &writer, BUILD_SCHEMA, now)? {
             OpenOutcome::Opened(store) if store.is_writable() => self.normal(store, writer).await,
+            OpenOutcome::Opened(store)
+                if matches!(
+                    store.access(),
+                    Access::ReadOnly(ReadOnlyReason::NotActivated { .. })
+                ) =>
+            {
+                drop(store);
+                let own = env!("CARGO_PKG_VERSION");
+                if self.cfg.is_active_build() {
+                    drop(writer); // the activation takes it itself
+                    return self.resume_activation(None).await;
+                }
+                drop(writer);
+                self.load_read_only();
+                Arc::make_mut(&mut self.snap.model).recovery_ok = false;
+                self.mode(Mode::ReadOnly(format!(
+                    "the update to {own} is not activated. Close this window and run `aq activate \
+                     {own}`"
+                )));
+                Ok(self.wait_quit().await)
+            }
             OpenOutcome::Opened(store) => {
                 let found = store.found_schema();
                 drop(store);
@@ -437,8 +461,20 @@ impl Worker {
                     }
                 }
             }
-            OpenOutcome::JournalPending(j) if j.kind == JournalKind::Recovery => {
+            OpenOutcome::JournalPending(j) if j.is_recovery() => {
                 self.snap.model = Arc::default();
+                if let Some(live) = recovery::old_recovery(&root, &j) {
+                    self.mode(Mode::OldRecovery(live));
+                    loop {
+                        match self.rx.recv().await {
+                            None | Some(Cmd::Quit) => return Ok(Next::Quit),
+                            Some(Cmd::LeaveBlockedRecovery(recovery::Leave::Rebuild)) => {
+                                return self.recover(writer, Some(recovery::Leave::Rebuild)).await;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
                 let Some(b) = recovery::blocked(&root, &j) else {
                     return self.recover(writer, None).await;
                 };
@@ -456,7 +492,7 @@ impl Worker {
             OpenOutcome::JournalPending(j) => {
                 drop(writer); // the activation takes it itself
                 if j.state == JournalState::Blocked {
-                    self.blocked(j).await
+                    self.blocked(*j).await
                 } else {
                     self.resume_activation(None).await
                 }
@@ -485,9 +521,13 @@ impl Worker {
         match r {
             Ok(_) => Ok(Next::Reopen),
             // D25: this build would open the state read-only; a later build finishes it.
-            Err(Error::ActivationBusy | Error::AdmissionTimeout | Error::ReadOnly(_)) => {
-                Ok(self.waiting().await)
-            }
+            // So is one towards a build that is too old, or an older build's recovery.
+            Err(
+                Error::ActivationBusy
+                | Error::AdmissionTimeout
+                | Error::ReadOnly(_)
+                | Error::Refused(_),
+            ) => Ok(self.waiting().await),
             Err(e) => Err(e),
         }
     }
@@ -497,7 +537,9 @@ impl Worker {
         let now = now_epoch();
         let b = match BlockedMode::take_over(&self.cfg.root, now, now) {
             Ok(b) => b,
-            Err(Error::ActivationBusy | Error::WriterBusy) => return Ok(self.waiting().await),
+            Err(Error::ActivationBusy | Error::WriterBusy | Error::Refused(_)) => {
+                return Ok(self.waiting().await);
+            }
             Err(e) => return Err(e),
         };
         b.apply_restart_rules(now)?;
@@ -621,6 +663,15 @@ impl Worker {
                 Settings::default()
             }
         };
+        if matches!(Journal::read(&self.cfg.root), Ok(Some(j)) if j.is_recovery())
+            && activation::active_is_too_old(&self.cfg.root)
+        {
+            self.snap.notice = Some(format!(
+                "The recovery is done. To finish the update, close this window and run `aq \
+                 activate {}`",
+                env!("CARGO_PKG_VERSION")
+            ));
+        }
         let mut rt = Runtime::new(self.cfg.clone(), store, settings)?;
         self.shim_status(None);
         let (shim_tx, mut shim_rx) = mpsc::unbounded_channel::<Result<String, String>>();

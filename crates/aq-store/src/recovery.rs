@@ -7,24 +7,32 @@
 //!
 //! R7a transforms in `stage.db` (no keys, foreign keys, `CHECK`s or triggers): source-tagged
 //! copies, the merge rules, NORMALIZE (action rows first, gate rows last), completeness, then
-//! the five pre-load checks. R7b loads the result into `new.db` with the full schema in one
+//! the pre-load checks ([`crate::merge`]). R7b loads the result into `new.db` with the full schema in one
 //! transaction and runs the post-load assertions. R8 promotes exactly the file R7b built and
 //! recorded.
+//!
+//! **Taking over an old recovery** (SPEC 5.12 §6.7): a recovery that a build before v0.2.1 began
+//! is never finished, converted or trusted. On the user's click its database is set aside in
+//! `promoted-<k>\` and the state is built again from the saved copies ([`Leave::Rebuild`]). The
+//! same path answers every loss of evidence in `lost\`: the recovery blocks, and goes on without
+//! the lost state only if the user says so ([`Leave::WithoutLost`]).
 
 use crate::backup::list_backups;
 use crate::digest::{logical_digest, row_counts};
 use crate::fsutil::{self, hash_file};
 use crate::hooks::Hooks;
 use crate::journal::{
-    Branch, Built, Choice, Classification, Journal, JournalKind, JournalState, ManifestEntry,
-    RStep, Retry, Step, Transformed,
+    Branch, Built, Choice, Classification, ExcludeL, Gone, GoneFile, Journal, JournalState,
+    ManifestEntry, RStep, Retry, Step, Takeover, TakeoverState, Transformed,
 };
 use crate::lock::{ActivationLock, PUBLICATION_WAIT, WriterLock};
+pub use crate::merge::{Folders, derived_id, preload_checks};
+use crate::merge::{apply_incomplete, copy_source, merge, normalize, profile_list, split_ids};
 use crate::paths::DataRoot;
-use crate::schema::{self, BUILD_SCHEMA, FOREIGN_KEYS, SchemaVersion, TABLES, UNIQUE_KEYS};
+use crate::schema::{self, BUILD_SCHEMA, SchemaVersion, TABLES};
 use crate::store::{OpenOutcome, Store, integrity_check};
 use crate::{Error, Result};
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -32,6 +40,11 @@ use std::time::Duration;
 pub const TRIO: [&str; 3] = ["state.db", "state.db-wal", "state.db-shm"];
 /// R4 deletion order.
 pub const CLEAR_ORDER: [&str; 3] = ["state.db-shm", "state.db-wal", "state.db"];
+
+/// The reasons that decide how a blocked recovery goes on.
+pub const EVIDENCE_MISSING: &str = "evidence missing";
+pub const FOLDERS_CHANGED: &str = "login folders changed";
+const LIVE_CHANGED: &str = "a live file changed while it was set aside";
 
 /// R6: the user's choice, given the classification of L and the backups on offer.
 pub trait Chooser {
@@ -88,6 +101,10 @@ impl Folder {
     pub fn new_db(&self) -> PathBuf {
         self.dir.join("new.db")
     }
+    /// Where a takeover sets the live database aside; `k` is from 1.
+    pub fn promoted(&self, k: u32) -> PathBuf {
+        self.dir.join(format!("promoted-{k}"))
+    }
 }
 
 struct Run<'a> {
@@ -120,6 +137,11 @@ pub enum Leave {
     TryAgain,
     /// A new recovery on the files as they are now ([`Blocked::start_over`]).
     StartOver,
+    /// *Rebuild from the saved copies*: a recovery of an older build ([`old_recovery`]), or one
+    /// whose finished database failed the checks of R10 ([`Blocked::rebuild`]).
+    Rebuild,
+    /// *Go on without the lost state* ([`Blocked::evidence`]).
+    WithoutLost,
 }
 
 /// Leave a blocked recovery, only ever on the user's click. One journal write under both locks
@@ -146,11 +168,137 @@ pub struct Blocked {
     /// Start over is allowed: this recovery has not deleted a live file. After that, its `lost\`
     /// can hold the only copy, and a new recovery would not read it.
     pub start_over: bool,
+    /// The files of `lost\` that are missing or changed now, if that is the reason. The user can
+    /// put them back, or go on without the lost state.
+    pub evidence: Option<Vec<GoneFile>>,
+    /// Rebuild from the saved copies is offered.
+    pub rebuild: bool,
+}
+
+/// What the live database of a pending old recovery is (§6.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OldLive {
+    /// No live file.
+    None,
+    /// The old build had not deleted anything yet: the usual rules go on.
+    Untouched,
+    /// Only `state.db`, exactly as the old build made it.
+    Recognised,
+    /// Anything else, for example because the old build had already written to it.
+    NotRecognised,
+}
+
+/// The recovery of a build before v0.2.1 that is still pending: it is continued only by
+/// [`Leave::Rebuild`]. `None` for every other journal. Nothing is written.
+pub fn old_recovery(root: &DataRoot, j: &Journal) -> Option<OldLive> {
+    if !j.is_recovery() || !j.is_old_format() || j.is_done() {
+        return None;
+    }
+    if step_of(j) <= RStep::R2 {
+        return Some(OldLive::Untouched);
+    }
+    let there: Vec<&str> = TRIO
+        .into_iter()
+        .filter(|n| root.path().join(n).exists())
+        .collect();
+    let built = j.built.as_ref().map(|b| &b.sha256);
+    Some(match there[..] {
+        [] => OldLive::None,
+        ["state.db"]
+            if built.is_some()
+                && hash_file(&root.state_db()).ok().map(|h| h.1).as_ref() == built =>
+        {
+            OldLive::Recognised
+        }
+        _ => OldLive::NotRecognised,
+    })
+}
+
+/// A file against its manifest entry.
+fn matches(p: &Path, e: &ManifestEntry) -> bool {
+    e.present
+        && hash_file(p).ok() == Some((e.size.unwrap_or(0), e.sha256.clone().unwrap_or_default()))
+}
+
+/// The files of `lost\` that are not what the manifest says.
+fn lost_evidence(root: &DataRoot, j: &Journal) -> Vec<GoneFile> {
+    let lost = Folder::new(root, j.recovery_id.as_deref().unwrap_or_default()).lost();
+    j.manifest
+        .iter()
+        .flatten()
+        .filter(|e| e.present)
+        .filter_map(|e| {
+            let p = lost.join(&e.name);
+            let reason = if matches(&p, e) {
+                return None;
+            } else if p.exists() {
+                Gone::Changed
+            } else {
+                Gone::Missing
+            };
+            Some(GoneFile {
+                name: e.name.clone(),
+                reason,
+            })
+        })
+        .collect()
+}
+
+/// The manifest of the live trio as it is now.
+fn live_trio(root: &DataRoot) -> Result<Vec<ManifestEntry>> {
+    TRIO.into_iter()
+        .map(|name| {
+            let p = root.path().join(name);
+            let found = if p.exists() {
+                Some(hash_file(&p)?)
+            } else {
+                None
+            };
+            Ok(ManifestEntry {
+                name: name.into(),
+                present: found.is_some(),
+                size: found.as_ref().map(|f| f.0),
+                sha256: found.map(|f| f.1),
+            })
+        })
+        .collect()
+}
+
+/// Live files that are not what an open takeover expects: neither as recorded, nor deleted by it.
+fn takeover_changes(root: &DataRoot, t: &Takeover) -> Vec<String> {
+    t.live
+        .iter()
+        .filter(|e| {
+            let p = root.path().join(&e.name);
+            if t.cleared.contains(&e.name) || !e.present {
+                p.exists()
+            } else {
+                // Absent is fine once every copy is made: the deletion was not recorded yet.
+                !(matches(&p, e) || (!p.exists() && copies_made(t)))
+            }
+        })
+        .map(|e| e.name.clone())
+        .collect()
+}
+
+/// Every present file of the live trio has its verified copy.
+fn copies_made(t: &Takeover) -> bool {
+    t.live
+        .iter()
+        .filter(|e| e.present)
+        .all(|e| aside(t, &e.name).is_some())
+}
+
+/// The recorded copy of a live file, as `promoted-<k>/<name>`.
+fn aside<'a>(t: &'a Takeover, name: &str) -> Option<&'a String> {
+    t.set_aside
+        .iter()
+        .find(|p| p.split_once('/').is_some_and(|(_, n)| n == name))
 }
 
 /// `None` unless `j` is a blocked recovery.
 pub fn blocked(root: &DataRoot, j: &Journal) -> Option<Blocked> {
-    if j.kind != JournalKind::Recovery || j.state != JournalState::Blocked {
+    if !j.is_recovery() || j.is_old_format() || j.state != JournalState::Blocked {
         return None;
     }
     let step = blocked_step(j);
@@ -164,7 +312,9 @@ pub fn blocked(root: &DataRoot, j: &Journal) -> Option<Blocked> {
                     == Some((e.size.unwrap_or(0), e.sha256.clone().unwrap_or_default()))
         })
     };
+    let open = j.takeover.as_ref().filter(|_| j.takeover_open());
     let files = match step {
+        _ if open.is_some() => open.map(|t| takeover_changes(root, t)).unwrap_or_default(),
         RStep::R3 => manifest
             .iter()
             .filter(|e| e.present && !j.staged.contains(&e.name) && same(e) != Some(true))
@@ -181,11 +331,19 @@ pub fn blocked(root: &DataRoot, j: &Journal) -> Option<Blocked> {
     let deleted = manifest
         .iter()
         .any(|e| e.present && j.cleared.contains(&e.name));
+    let evidence = (j.reason.as_deref() == Some(EVIDENCE_MISSING)).then(|| lost_evidence(root, j));
+    let start_over = match open {
+        // The live files are then still the original ones.
+        Some(t) => evidence.is_some() && t.from_step == RStep::R3 && t.cleared.is_empty(),
+        None => matches!(step, RStep::R3 | RStep::R4),
+    };
     Some(Blocked {
         reason: j.reason.clone().unwrap_or_default(),
         step,
         files,
-        start_over: matches!(step, RStep::R3 | RStep::R4) && !deleted,
+        start_over: start_over && !deleted,
+        evidence,
+        rebuild: step == RStep::R10,
     })
 }
 
@@ -228,10 +386,17 @@ fn begin(
     // R1: own and publish.
     let alock = ActivationLock::try_acquire(root)?;
     if let Some(how) = leave {
-        let j = Journal::read(root)?;
-        let Some((j, b)) = j.and_then(|j| blocked(root, &j).map(|b| (j, b))) else {
+        let j = Journal::read(root)?.filter(|j| {
+            if how == Leave::Rebuild {
+                old_recovery(root, j).is_some() || blocked(root, j).is_some_and(|b| b.rebuild)
+            } else {
+                blocked(root, j).is_some()
+            }
+        });
+        let Some(j) = j else {
             return Err(Error::Journal("no blocked recovery".into()));
         };
+        let b = blocked(root, &j);
         let writer = match writer {
             Some(w) => w,
             None => WriterLock::acquire_within(root, owner, env.writer_wait)?,
@@ -243,15 +408,23 @@ fn begin(
             owner,
             now,
         };
-        match how {
-            Leave::TryAgain => r.try_again(b)?,
-            Leave::StartOver if b.start_over => {
+        match (how, b) {
+            (Leave::Rebuild, _) => r.rebuild()?,
+            (_, None) => unreachable!("only a blocked recovery gets here"),
+            (Leave::TryAgain, Some(b)) => r.try_again(b)?,
+            (Leave::WithoutLost, Some(b)) => match b.evidence.clone() {
+                None => return Err(Error::Journal("no evidence is missing".into())),
+                // The user has put the files back: nothing needs to be given up.
+                Some(files) if files.is_empty() => r.try_again(b)?,
+                Some(files) => r.exclude(files)?,
+            },
+            (Leave::StartOver, Some(b)) if b.start_over => {
                 let id = uuid::Uuid::new_v4().to_string();
                 r.j = Journal::new_recovery(owner, &id, now);
                 env.hooks.at("D20:before")?;
                 r.publish()?;
             }
-            Leave::StartOver => {
+            (Leave::StartOver, _) => {
                 return Err(Error::Journal(
                     "this recovery already deleted a live file".into(),
                 ));
@@ -265,8 +438,13 @@ fn begin(
     }
     let j = match Journal::read(root)? {
         Some(j) if !j.is_done() => {
-            if j.kind != JournalKind::Recovery {
+            if !j.is_recovery() {
                 return Err(Error::Journal("an activation journal is pending".into()));
+            }
+            if j.is_old_format() {
+                return Err(Error::Journal(
+                    "a recovery of an older build is continued only from the saved copies".into(),
+                ));
             }
             if j.state == JournalState::Blocked {
                 return Ok(Outcome::Blocked(j.reason.clone().unwrap_or_default()));
@@ -331,9 +509,21 @@ impl Run<'_> {
     /// has to change.
     fn try_again(&mut self, b: Blocked) -> Result<()> {
         let f = self.folder();
+        let folders = b.step == RStep::R8 && b.reason == FOLDERS_CHANGED;
         match b.step {
+            _ if self.j.takeover_open() => {
+                // The evidence is checked again by the takeover itself. A live file that changed:
+                // what is there now is recorded anew and goes to a new folder.
+                let live = live_trio(self.root)?;
+                let t = self.j.takeover.as_mut().expect("an open takeover");
+                if !takeover_changes(self.root, t).is_empty() {
+                    t.live = live;
+                    t.set_aside.clear();
+                    t.cleared.clear();
+                }
+            }
             // Scratch files and a copy of a backup: `lost\` and `backups\` are not touched.
-            RStep::R7a | RStep::R7b => {
+            _ if folders || matches!(b.step, RStep::R7a | RStep::R7b) => {
                 for db in [f.k_db(), f.stage_db(), f.new_db()] {
                     remove_db_files(&db)?;
                 }
@@ -364,8 +554,179 @@ impl Run<'_> {
         self.publish()
     }
 
+    /// *Rebuild from the saved copies*: the fence. One write turns the journal into this build's,
+    /// drops what the other build made of the sources, and opens the takeover if a live file can
+    /// already be gone.
+    fn rebuild(&mut self) -> Result<()> {
+        let from = step_of(&self.j);
+        self.j.kind.take_over();
+        self.j.state = JournalState::InProgress;
+        self.j.reason = None;
+        if from > RStep::R2 {
+            self.open_takeover()?;
+        }
+        self.env.hooks.at("TO:before")?;
+        self.publish()?;
+        self.env.hooks.at("TO:fence")
+    }
+
+    /// Back to R4 with the live trio as it is now. The caller publishes.
+    fn open_takeover(&mut self) -> Result<()> {
+        self.j.takeover = Some(Takeover {
+            from_step: step_of(&self.j),
+            old_built: self.j.built.as_ref().map(|b| b.sha256.clone()),
+            live: live_trio(self.root)?,
+            set_aside: vec![],
+            cleared: vec![],
+            state: TakeoverState::Open,
+        });
+        self.j.transformed = None;
+        self.j.built = None;
+        self.j.step = Step::Recovery(RStep::R4);
+        Ok(())
+    }
+
+    /// A file of `lost\` is missing or changed: one rule, whenever it is found.
+    fn block_evidence(&mut self) -> Result<Outcome> {
+        if !self.j.takeover_open() {
+            self.open_takeover()?;
+        }
+        self.block(EVIDENCE_MISSING.into())
+    }
+
+    /// *Go on without the lost state*: one write, and it holds until this recovery is done.
+    fn exclude(&mut self, files: Vec<GoneFile>) -> Result<()> {
+        self.j.exclude_l = Some(ExcludeL {
+            at: self.now,
+            files,
+        });
+        self.j.classification = Some(Classification::Unreadable);
+        self.j.state = JournalState::InProgress;
+        self.j.reason = None;
+        if self.j.choice.as_ref().map(|c| c.branch) == Some(Branch::MergeForward) {
+            self.j.choice = None;
+        }
+        self.env.hooks.at("TO:exclude")?;
+        self.publish()?;
+        self.env.hooks.at("TO:excluded")
+    }
+
+    /// Points 2 to 4 of *Taking over an old recovery*. Every step looks at what is there, so a
+    /// resumed run goes on where the last one stopped.
+    fn take_over(&mut self) -> Result<Option<Outcome>> {
+        let hooks = self.env.hooks;
+        let f = self.folder();
+        if self.j.exclude_l.is_none() && !lost_evidence(self.root, &self.j).is_empty() {
+            return self.block_evidence().map(Some);
+        }
+        self.keep_choice(&f)?;
+        // Set aside: first every copy, then the deletions.
+        let t = self.j.takeover.clone().expect("an open takeover");
+        if !takeover_changes(self.root, &t).is_empty() {
+            return self.block(LIVE_CHANGED.into()).map(Some);
+        }
+        if !copies_made(&t) {
+            let k = t
+                .set_aside
+                .first()
+                .and_then(|p| p.strip_prefix("promoted-")?.split_once('/')?.0.parse().ok())
+                .or_else(|| (1..).find(|k| !f.promoted(*k).exists()))
+                .expect("a free number");
+            let dir = f.promoted(k);
+            std::fs::create_dir_all(&dir)?;
+            for e in t.live.iter().filter(|e| e.present) {
+                if aside(&t, &e.name).is_some() {
+                    continue;
+                }
+                let part = dir.join(format!("{}.part", e.name));
+                fsutil::remove_file_if_exists(&part)?;
+                fsutil::copy_flush(&self.root.path().join(&e.name), &part)?;
+                hooks.at(&format!("TO:{}:part", e.name))?;
+                if !matches(&part, e) {
+                    return self.block(LIVE_CHANGED.into()).map(Some);
+                }
+                fsutil::move_replace(&part, &dir.join(&e.name))?;
+                hooks.at(&format!("TO:{}:copied", e.name))?;
+                let t = self.j.takeover.as_mut().expect("an open takeover");
+                t.set_aside.push(format!("promoted-{k}/{}", e.name));
+                self.publish()?;
+                hooks.at(&format!("TO:{}:aside", e.name))?;
+            }
+        }
+        let t = self.j.takeover.clone().expect("an open takeover");
+        for name in CLEAR_ORDER {
+            let e = t.live.iter().find(|e| e.name == name).expect("trio");
+            if !e.present || t.cleared.iter().any(|c| c == name) {
+                continue;
+            }
+            let live = self.root.path().join(name);
+            if live.exists() {
+                // A live file is deleted only while its verified copy is there.
+                let copy = f.dir.join(aside(&t, name).expect("copied above"));
+                if !matches(&live, e) {
+                    return self.block(LIVE_CHANGED.into()).map(Some);
+                }
+                if !matches(&copy, e) {
+                    return Err(Error::Journal(format!(
+                        "{name}: the copy set aside is gone"
+                    )));
+                }
+                std::fs::remove_file(&live)?;
+                hooks.at(&format!("TO:{name}:deleted"))?;
+            }
+            let t = self.j.takeover.as_mut().expect("an open takeover");
+            t.cleared.push(name.to_string());
+            self.publish()?;
+            hooks.at(&format!("TO:{name}:cleared"))?;
+        }
+        // Rebuild from here on by R5 to R10.
+        fsutil::remove_dir_all_if_exists(&f.work())?;
+        for db in [f.stage_db(), f.new_db()] {
+            remove_db_files(&db)?;
+        }
+        hooks.at("TO:scratch")?;
+        self.j.takeover.as_mut().expect("an open takeover").state = TakeoverState::Closed;
+        self.j.step = Step::Recovery(RStep::R4);
+        self.publish()?;
+        hooks.at("TO:closed")?;
+        Ok(None)
+    }
+
+    /// A recorded choice with a backup stands only while `k.db`, or the backup itself, is the
+    /// file it was made with. Otherwise R6 asks again.
+    fn keep_choice(&mut self, f: &Folder) -> Result<()> {
+        let Some(c) = self.j.choice.clone() else {
+            return Ok(());
+        };
+        if c.branch == Branch::Empty {
+            return Ok(());
+        }
+        let is_k = |p: &Path| {
+            c.backup_sha256.is_some() && hash_file(p).ok().map(|h| h.1) == c.backup_sha256
+        };
+        if is_k(&f.k_db()) {
+            return Ok(());
+        }
+        let backup = c.backup.as_ref().map(|b| self.root.backups_dir().join(b));
+        remove_db_files(&f.k_db())?;
+        if let Some(b) = backup.filter(|b| is_k(b)) {
+            let part = f.dir.join("k.db.part");
+            fsutil::copy_flush(&b, &part)?;
+            fsutil::move_replace(&part, &f.k_db())?;
+            return Ok(());
+        }
+        self.j.choice = None;
+        self.publish()?;
+        self.env.hooks.at("TO:choice")
+    }
+
     fn steps(&mut self, writer: &WriterLock) -> Result<Outcome> {
         let hooks = self.env.hooks;
+        if self.j.takeover_open()
+            && let Some(b) = self.take_over()?
+        {
+            return Ok(b);
+        }
         if step_of(&self.j) < RStep::R2 {
             self.r2_manifest()?;
             hooks.at("R2")?;
@@ -383,7 +744,9 @@ impl Run<'_> {
             hooks.at("R4")?;
         }
         if step_of(&self.j) < RStep::R5 {
-            self.r5_classify()?;
+            if let Some(b) = self.r5_classify()? {
+                return Ok(b);
+            }
             hooks.at("R5")?;
         }
         if step_of(&self.j) < RStep::R6 {
@@ -419,6 +782,17 @@ impl Run<'_> {
         }
         // R10.
         let store = self.open_live(writer)?;
+        let mut bad: Vec<(u8, usize)> = preload_checks(store.conn(), "main", &self.folders())?
+            .into_iter()
+            .filter(|(_, c)| *c > 0)
+            .collect();
+        if store.found_schema() != BUILD_SCHEMA {
+            bad.push((9, 1));
+        }
+        if !bad.is_empty() {
+            drop(store);
+            return self.block(format!("the finished database failed its checks: {bad:?}"));
+        }
         store
             .conn()
             .execute("UPDATE meta SET recovery_state = 'ok' WHERE id = 1", [])?;
@@ -448,27 +822,7 @@ impl Run<'_> {
     // --- R2 ---------------------------------------------------------------------------
 
     fn r2_manifest(&mut self) -> Result<()> {
-        let mut m = vec![];
-        for name in TRIO {
-            let p = self.root.path().join(name);
-            if p.exists() {
-                let (size, sha) = hash_file(&p)?;
-                m.push(ManifestEntry {
-                    name: name.into(),
-                    present: true,
-                    size: Some(size),
-                    sha256: Some(sha),
-                });
-            } else {
-                m.push(ManifestEntry {
-                    name: name.into(),
-                    present: false,
-                    size: None,
-                    sha256: None,
-                });
-            }
-        }
-        self.j.manifest = Some(m);
+        self.j.manifest = Some(live_trio(self.root)?);
         self.record(RStep::R2)
     }
 
@@ -518,14 +872,9 @@ impl Run<'_> {
 
     fn r4_clear(&mut self) -> Result<Option<Outcome>> {
         let manifest = self.manifest();
-        let lost = self.folder().lost();
         // Every manifest file must be staged and verified before any live file is deleted.
-        for e in manifest.iter().filter(|e| e.present) {
-            let want = (e.size.unwrap_or(0), e.sha256.clone().unwrap_or_default());
-            if !self.j.staged.contains(&e.name) || hash_file(&lost.join(&e.name)).ok() != Some(want)
-            {
-                return Err(Error::Journal(format!("{} is not staged", e.name)));
-            }
+        if !lost_evidence(self.root, &self.j).is_empty() {
+            return self.block_evidence().map(Some);
         }
         for name in CLEAR_ORDER {
             if self.j.cleared.iter().any(|c| c == name) {
@@ -554,14 +903,34 @@ impl Run<'_> {
 
     // --- R5 ---------------------------------------------------------------------------
 
-    fn r5_classify(&mut self) -> Result<()> {
+    fn r5_classify(&mut self) -> Result<Option<Outcome>> {
         let f = self.folder();
         let work = f.work();
         fsutil::remove_dir_all_if_exists(&work)?;
+        if self.j.exclude_l.is_some() {
+            // Nothing in `lost\` is copied, opened or checked, also if the files came back.
+            self.j.classification = Some(Classification::Unreadable);
+            self.record(RStep::R5)?;
+            return Ok(None);
+        }
+        if !lost_evidence(self.root, &self.j).is_empty() {
+            return self.block_evidence().map(Some);
+        }
         std::fs::create_dir_all(&work)?;
         let manifest = self.manifest();
         for e in manifest.iter().filter(|e| e.present) {
-            fsutil::copy_flush(&f.lost().join(&e.name), &work.join(&e.name))?;
+            let copy = work.join(&e.name);
+            let copied = fsutil::copy_flush(&f.lost().join(&e.name), &copy);
+            if !matches(&copy, e) {
+                if !lost_evidence(self.root, &self.j).is_empty() {
+                    return self.block_evidence().map(Some);
+                }
+                copied?;
+                return Err(Error::Journal(format!(
+                    "{}: the copy does not verify",
+                    e.name
+                )));
+            }
         }
         let db_present = manifest.iter().any(|e| e.name == "state.db" && e.present);
         let c = if db_present {
@@ -570,13 +939,22 @@ impl Run<'_> {
             Classification::Unreadable
         };
         self.j.classification = Some(c);
-        self.record(RStep::R5)
+        self.record(RStep::R5)?;
+        Ok(None)
     }
 
     // --- R6 ---------------------------------------------------------------------------
 
     fn r6_choose(&mut self) -> Result<Option<Outcome>> {
         let class = self.j.classification.unwrap_or(Classification::Unreadable);
+        // The choice of a recovery that was taken over stands; only the folder list is new.
+        if let Some(c) = &self.j.choice
+            && (c.branch != Branch::MergeForward || class.is_readable())
+        {
+            self.j.profiles = Some(profile_list(self.root)?);
+            self.record(RStep::R6)?;
+            return Ok(None);
+        }
         let backups: Vec<String> = list_backups(&self.root.backups_dir())?
             .into_iter()
             .filter(|n| backup_schema(n).is_some_and(compatible))
@@ -620,20 +998,42 @@ impl Run<'_> {
             }
         }
         self.j.choice = Some(choice);
+        self.j.profiles = Some(profile_list(self.root)?);
         self.record(RStep::R6)?;
         Ok(None)
     }
 
     // --- R7a --------------------------------------------------------------------------
 
+    /// What check 7 compares with.
+    fn folders(&self) -> Folders {
+        Folders {
+            list: self.j.profiles.clone().unwrap_or_default(),
+            given: self
+                .j
+                .transformed
+                .as_ref()
+                .map(|t| t.given_ids.clone())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Whether the login folders are still what R6 recorded.
+    fn folders_changed(&self) -> Result<bool> {
+        Ok(self.j.profiles.as_ref() != Some(&profile_list(self.root)?))
+    }
+
     fn r7a_transform(&mut self) -> Result<Option<Outcome>> {
+        if self.folders_changed()? {
+            return self.block(FOLDERS_CHANGED.into()).map(Some);
+        }
         let f = self.folder();
         let stage = f.stage_db();
         remove_db_files(&stage)?;
         let choice = self.j.choice.clone().expect("R6 recorded");
         let class = self.j.classification.unwrap_or(Classification::Unreadable);
         if let (Some(sha), true) = (&choice.backup_sha256, choice.branch != Branch::Empty)
-            && hash_file(&f.k_db())?.1 != *sha
+            && hash_file(&f.k_db()).ok().map(|h| h.1).as_ref() != Some(sha)
         {
             return self
                 .block("k.db does not match the recorded hash".into())
@@ -659,12 +1059,17 @@ impl Run<'_> {
         }
         // A source that the classification found readable can still hold damaged pages that only
         // the merge reads. That blocks R7a, like a failed check; Try again asks R6 again (D20).
+        let mut folders = self.folders();
         let transformed = (|| -> Result<Vec<(u8, usize)>> {
             let tx = conn.unchecked_transaction()?;
             for (schema_name, tag) in &sources {
                 copy_source(&tx, schema_name, tag)?;
             }
             self.env.hooks.at("R7a:inside")?;
+            match split_ids(&tx, &self.id(), &folders.list, choice.branch)? {
+                Ok(given) => folders.given = given,
+                Err(why) => return Err(Error::GateClosed(why)),
+            }
             merge(&tx, self.root, self.j.started_at.unwrap_or(self.now))?;
             normalize(&tx)?;
             if !complete {
@@ -676,7 +1081,7 @@ impl Run<'_> {
             let skip = self.env.hooks.skip_preload_check();
             #[cfg(not(feature = "test-hooks"))]
             let skip: Option<u8> = None;
-            let failures: Vec<(u8, usize)> = preload_checks(&tx, "main")?
+            let failures: Vec<(u8, usize)> = preload_checks(&tx, "main", &folders)?
                 .into_iter()
                 .filter(|(n, c)| *c > 0 && Some(*n) != skip)
                 .collect();
@@ -690,6 +1095,10 @@ impl Run<'_> {
                 return self
                     .block(format!("a source could not be read during the merge: {e}"))
                     .map(Some);
+            }
+            Err(Error::GateClosed(why)) => {
+                drop(conn);
+                return self.block(why).map(Some);
             }
             Err(e) => return Err(e),
         };
@@ -707,6 +1116,7 @@ impl Run<'_> {
         self.j.transformed = Some(Transformed {
             logical_digest: digest,
             history_complete: complete,
+            given_ids: folders.given,
         });
         self.record(RStep::R7a)?;
         Ok(None)
@@ -774,10 +1184,14 @@ impl Run<'_> {
         if fk != 0 {
             problems.push(format!("foreign_key_check: {fk} rows"));
         }
-        for (n, c) in preload_checks(&conn, "main")? {
+        for (n, c) in preload_checks(&conn, "main", &self.folders())? {
             if c > 0 {
                 problems.push(format!("post-load check {n}: {c} rows"));
             }
+        }
+        let uv: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if uv != BUILD_SCHEMA.user_version() {
+            problems.push(format!("post-load check 9: user_version {uv}"));
         }
         if row_counts(&conn, "main")? != row_counts(&conn, "s")? {
             problems.push("row counts differ from stage.db".into());
@@ -821,6 +1235,9 @@ impl Run<'_> {
             }
         } else if sha_of(&new) == Some(built.sha256.clone()) {
             self.env.hooks.at("R8:before")?;
+            if self.folders_changed()? {
+                return self.block(FOLDERS_CHANGED.into()).map(Some);
+            }
             fsutil::move_replace(&new, &live)?;
             self.env.hooks.at("R8:renamed")?;
         } else {
@@ -844,7 +1261,7 @@ fn is_constraint(e: &rusqlite::Error) -> bool {
     code(e) == Some(rusqlite::ErrorCode::ConstraintViolation)
 }
 
-fn is_corruption(e: &rusqlite::Error) -> bool {
+pub(crate) fn is_corruption(e: &rusqlite::Error) -> bool {
     matches!(
         code(e),
         Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
@@ -947,277 +1364,4 @@ pub fn classify(db: &Path) -> Classification {
         let _ = conn.pragma_update(None, "journal_mode", "DELETE");
     }
     class
-}
-
-fn cols(table: &str) -> String {
-    schema::live_columns()
-        .into_iter()
-        .find(|(t, _)| *t == table)
-        .map(|(_, c)| c.into_iter().map(|(n, _)| n).collect::<Vec<_>>().join(", "))
-        .expect("live table")
-}
-
-/// Copy one source into the `src_<table>` tables, tagged. Tables of a readable-partial L that
-/// cannot be read are skipped.
-fn copy_source(tx: &Connection, schema_name: &str, tag: &str) -> Result<()> {
-    for table in TABLES {
-        let c = cols(table);
-        let order = schema::primary_key(table).join(", ");
-        tx.execute_batch("SAVEPOINT src_copy")?;
-        let r = tx.execute(
-            &format!(
-                "INSERT INTO src_{table} ({c}, src) SELECT {c}, ?1 FROM {schema_name}.{table} ORDER BY {order}"
-            ),
-            [tag],
-        );
-        match r {
-            Ok(_) => tx.execute_batch("RELEASE src_copy")?,
-            // A table of a readable-partial L that cannot be read is skipped; any other
-            // failure (disk full, I/O) fails the step, which is retried on resume.
-            Err(e) if tag == "L" && is_corruption(&e) => {
-                tx.execute_batch("ROLLBACK TO src_copy; RELEASE src_copy")?
-            }
-            Err(e) => {
-                tx.execute_batch("ROLLBACK TO src_copy; RELEASE src_copy")?;
-                return Err(e.into());
-            }
-        }
-    }
-    Ok(())
-}
-
-/// One row per key from `src_<table>`: the first by `rank`.
-fn pick(tx: &Connection, table: &str, key: &[&str], rank: &str) -> Result<()> {
-    let c = cols(table);
-    let eq = key
-        .iter()
-        .map(|k| format!("b.{k} IS a.{k}"))
-        .collect::<Vec<_>>()
-        .join(" AND ");
-    tx.execute(
-        &format!(
-            "INSERT INTO {table} ({c}) SELECT {c} FROM src_{table} a WHERE a.rowid = (
-               SELECT b.rowid FROM src_{table} b WHERE {eq} ORDER BY {rank} LIMIT 1)"
-        ),
-        [],
-    )?;
-    Ok(())
-}
-
-const ACTION_RANK: &str = "CASE b.state WHEN 'claimed' THEN 0 WHEN 'dispatched' THEN 1 \
-  WHEN 'quarantined' THEN 2 WHEN 'unknown' THEN 2 WHEN 'ineffective' THEN 2 ELSE 3 END DESC, \
-  b.updated_at DESC, b.src DESC, b.rowid DESC";
-const GATE_RANK: &str = "CASE b.state WHEN 'open' THEN 0 WHEN 'blocked' THEN 1 \
-  WHEN 'in_flight' THEN 2 WHEN 'suspended' THEN 3 ELSE 4 END DESC, \
-  CASE WHEN b.state = 'blocked' THEN b.window_end END DESC, b.src DESC, b.rowid DESC";
-
-/// The merge rules of §6.7 (branch (b) has only K's rows and branch (c) none).
-fn merge(tx: &Connection, root: &DataRoot, started_at: i64) -> Result<()> {
-    // meta and catalog: one row each.
-    tx.execute(
-        "INSERT INTO meta (id, min_writer_minor, recovery_state, reset_withheld, created_at)
-         SELECT 1, max(?1, IFNULL((SELECT max(min_writer_minor) FROM src_meta), 0)),
-                'recovering', IFNULL((SELECT max(reset_withheld) FROM src_meta), 0),
-                IFNULL((SELECT min(created_at) FROM src_meta), ?2)",
-        params![schema::MIN_WRITER_MINOR, started_at],
-    )?;
-    tx.execute(
-        "INSERT INTO catalog (id, revision, automation_suspended)
-         SELECT 1, IFNULL((SELECT max(revision) FROM src_catalog), 0) + 1,
-                IFNULL((SELECT max(automation_suspended) FROM src_catalog), 0)",
-        [],
-    )?;
-    // Accounts: union by id, the later updatedAt.
-    pick(
-        tx,
-        "account",
-        &["id"],
-        "b.updated_at DESC, b.src DESC, b.rowid DESC",
-    )?;
-    // Two ids with one stable identity: keep the later updatedAt, remap the other's rows.
-    tx.execute_batch(
-        "CREATE TEMP TABLE remap (old TEXT PRIMARY KEY, new TEXT NOT NULL);
-         INSERT INTO remap (old, new)
-           SELECT a.id, (SELECT b.id FROM account b WHERE b.provider = a.provider
-                           AND b.stable_identity = a.stable_identity
-                         ORDER BY b.updated_at DESC, b.id ASC LIMIT 1)
-           FROM account a;
-         DELETE FROM remap WHERE old = new;
-         DELETE FROM account WHERE id IN (SELECT old FROM remap);
-         -- Q14 (Owner decision): the dropped id's generations are not re-keyed; their rows
-         -- go and their directories stay on disk, unreferenced, as evidence.
-         DELETE FROM src_generation WHERE account_id IN (SELECT old FROM remap);
-         UPDATE src_optin SET unit = (SELECT new FROM remap WHERE old = unit)
-           WHERE unit IN (SELECT old FROM remap);
-         UPDATE src_unit_state SET unit = (SELECT new FROM remap WHERE old = unit)
-           WHERE unit IN (SELECT old FROM remap);
-         UPDATE src_wake_gate SET unit = (SELECT new FROM remap WHERE old = unit)
-           WHERE unit IN (SELECT old FROM remap);
-         UPDATE src_action SET unit = (SELECT new FROM remap WHERE old = unit)
-           WHERE unit IN (SELECT old FROM remap);
-         UPDATE src_shim_target SET account_ref = (SELECT new FROM remap WHERE old = account_ref)
-           WHERE account_ref IN (SELECT old FROM remap);
-         DROP TABLE temp.remap;",
-    )?;
-    // Generations: the promoted one wins, else the later updatedAt.
-    pick(
-        tx,
-        "generation",
-        &["account_id", "n"],
-        "(b.promoted_at IS NOT NULL) DESC, b.updated_at DESC, b.src DESC, b.rowid DESC",
-    )?;
-    set_active_generations(tx, root)?;
-    // Opt-ins: kept, every value off.
-    pick(
-        tx,
-        "optin",
-        &["unit", "grp", "kind"],
-        "b.src DESC, b.rowid DESC",
-    )?;
-    tx.execute("UPDATE optin SET enabled = 0", [])?;
-    // unit_state and shim_target are not merged.
-    pick(tx, "wake_gate", &["unit", "grp"], GATE_RANK)?;
-    pick(tx, "action", &["id"], ACTION_RANK)?;
-    pick(tx, "sample", &["id"], "b.src DESC, b.rowid DESC")?;
-    pick(tx, "log", &["id"], "b.src DESC, b.rowid DESC")?;
-    Ok(())
-}
-
-/// `activeGeneration` = the highest promoted generation of the account's own id whose
-/// directory exists under that id (Q14, Owner decision). When none exists, the highest
-/// promoted generation of its own id, whose missing directory makes the next read fail as
-/// "not logged in": the user logs in again. A generation never comes from another id.
-fn set_active_generations(tx: &Connection, root: &DataRoot) -> Result<()> {
-    let accounts: Vec<(String, String)> = {
-        let mut s =
-            tx.prepare("SELECT id, provider FROM account WHERE kind = 'managed' ORDER BY id")?;
-        s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?
-    };
-    for (id, provider) in accounts {
-        let gens: Vec<i64> = {
-            let mut s = tx.prepare(
-                "SELECT n FROM generation WHERE account_id = ?1 AND promoted_at IS NOT NULL
-                 ORDER BY n DESC",
-            )?;
-            s.query_map([&id], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?
-        };
-        let existing = gens.iter().copied().find(|n| {
-            root.managed_generation_dir(&provider, &id, *n as u32)
-                .map(|p| p.is_dir())
-                .unwrap_or(false)
-        });
-        if let Some(n) = existing.or(gens.first().copied()) {
-            tx.execute(
-                "UPDATE account SET active_generation = ?2 WHERE id = ?1",
-                params![id, n],
-            )?;
-        }
-    }
-    Ok(())
-}
-
-/// NORMALIZE (§6.7): action rows first, gate rows last.
-fn normalize(tx: &Connection) -> Result<()> {
-    tx.execute_batch(
-        "CREATE TEMP TABLE open_wake (unit TEXT, grp TEXT);
-         INSERT INTO open_wake SELECT unit, grp FROM action
-           WHERE kind = 'wake' AND state IN ('claimed','dispatched');
-         -- action rows
-         UPDATE action SET state = 'aborted' WHERE kind = 'wake' AND state = 'claimed';
-         UPDATE action SET state = 'unknown' WHERE kind = 'wake' AND state = 'dispatched';
-         UPDATE action SET state = 'aborted' WHERE kind = 'reset' AND state = 'claimed';
-         UPDATE action SET state = 'quarantined', provider_outcome = 'unknown'
-           WHERE kind = 'reset' AND state = 'dispatched';
-         -- gate rows: a claimed or dispatched wake
-         UPDATE wake_gate SET state = 'suspended', suspend_reason = 'recovery_in_flight'
-           WHERE EXISTS (SELECT 1 FROM open_wake o WHERE o.unit = wake_gate.unit
-                         AND o.grp = wake_gate.grp);
-         -- gate rows: in_flight with no open row left (SPEC question Q13)
-         UPDATE wake_gate SET state = 'suspended', suspend_reason = 'recovery_in_flight'
-           WHERE state = 'in_flight';
-         -- gate rows, last: any wake row in unknown (R7 recovery_reconfirm)
-         UPDATE wake_gate SET state = 'suspended', suspend_reason = 'recovery_reconfirm'
-           WHERE state <> 'suspended' AND EXISTS (
-             SELECT 1 FROM action a WHERE a.kind = 'wake' AND a.unit = wake_gate.unit
-             AND a.grp = wake_gate.grp AND a.state = 'unknown');
-         DROP TABLE temp.open_wake;",
-    )?;
-    Ok(())
-}
-
-/// Completeness (§6.7): incomplete history suspends every gate and withholds reset. A gate
-/// already suspended keeps its more specific reason (Q15, Owner decision).
-fn apply_incomplete(tx: &Connection) -> Result<()> {
-    tx.execute_batch(
-        "UPDATE wake_gate SET state = 'suspended', suspend_reason = 'recovery_incomplete'
-           WHERE state <> 'suspended';
-         UPDATE meta SET reset_withheld = 1;",
-    )?;
-    Ok(())
-}
-
-/// The five pre-load checks (§6.7), also the post-load assertions: (check number, rows).
-pub fn preload_checks(conn: &Connection, s: &str) -> Result<Vec<(u8, usize)>> {
-    let count = |sql: &str| -> Result<usize> {
-        Ok(
-            conn.query_row(&format!("SELECT count(*) FROM ({sql})"), [], |r| {
-                r.get::<_, i64>(0)
-            })? as usize,
-        )
-    };
-    let mut out = vec![];
-    // 1. claimed or dispatched rows.
-    out.push((
-        1,
-        count(&format!(
-            "SELECT id FROM {s}.action WHERE state IN ('claimed','dispatched')"
-        ))?,
-    ));
-    // 2. duplicate keys.
-    let mut dups = 0;
-    for k in UNIQUE_KEYS {
-        let c = k.columns.join(", ");
-        let not_null = k
-            .columns
-            .iter()
-            .map(|c| format!("{c} IS NOT NULL"))
-            .collect::<Vec<_>>()
-            .join(" AND ");
-        let filter = match k.partial {
-            Some(p) => format!("{not_null} AND ({p})"),
-            None => not_null,
-        };
-        dups += count(&format!(
-            "SELECT {c} FROM {s}.{} WHERE {filter} GROUP BY {c} HAVING count(*) > 1",
-            k.table
-        ))?;
-    }
-    out.push((2, dups));
-    // 3. references to an absent account.
-    let mut refs = 0;
-    for (t, col) in FOREIGN_KEYS {
-        refs += count(&format!(
-            "SELECT {col} FROM {s}.{t} WHERE {col} IS NOT NULL AND {col} NOT IN (SELECT id FROM {s}.account)"
-        ))?;
-    }
-    out.push((3, refs));
-    // 4. the CHECK table of §6.6.
-    let bad = schema::action_checks()
-        .into_iter()
-        .map(|c| format!("IFNULL(({c}), 0) = 0"))
-        .collect::<Vec<_>>()
-        .join(" OR ");
-    out.push((4, count(&format!("SELECT id FROM {s}.action WHERE {bad}"))?));
-    // 5. a gate not suspended while its unit has a wake row in unknown.
-    out.push((
-        5,
-        count(&format!(
-            "SELECT g.unit FROM {s}.wake_gate g WHERE g.state <> 'suspended' AND EXISTS (
-               SELECT 1 FROM {s}.action a WHERE a.kind = 'wake' AND a.unit = g.unit
-               AND a.grp = g.grp AND a.state = 'unknown')"
-        ))?,
-    ));
-    Ok(out)
 }

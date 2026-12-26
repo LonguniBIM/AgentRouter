@@ -54,7 +54,7 @@ fn assert_every_case(root: &DataRoot) -> rusqlite::Connection {
     let b = j.built.clone().unwrap();
     let c = live(root);
     // Pre-load checks (recorded by R7a) and the post-load assertions return zero rows.
-    for (n, rows) in preload_checks(&c, "main").unwrap() {
+    for (n, rows) in preload_checks(&c, "main", &recovery::Folders::default()).unwrap() {
         assert_eq!(rows, 0, "check {n}");
     }
     // logicalDigest(new.db) equals R7a's (the promoted file is checked at R8, see `recover`).
@@ -191,23 +191,30 @@ fn t51_a2_dispatched_wake_unknown_gate_recovery_in_flight() {
     );
 }
 
+/// **A11** (§5.10): the later attempt wins only when it is clearly another window, at least 290
+/// min later; closer ends with other dispatch data contradict each other.
 #[test]
 fn t51_a3_blocked_gate_keeps_later_window_end() {
-    let r = root();
-    make_backup(&r.root, |f| {
-        f.account("acc1", "id-1", 100);
-        f.gate("acc1", "blocked", None, Some("w0"), Some(1_000));
-    });
-    make_live(&r.root, |f| {
-        f.account("acc1", "id-1", 100);
-        f.gate("acc1", "blocked", None, Some("w0"), Some(2_000));
-    });
-    recover(&r.root, Branch::MergeForward);
-    let c = assert_every_case(&r.root);
-    assert_eq!(
-        gate_state(&c, "acc1"),
-        ("blocked".into(), None, Some(2_000))
-    );
+    for (end, want) in [
+        (1_000 + 290 * 60, ("blocked", None)),
+        (2_000, ("suspended", Some("recovery_reconfirm"))),
+    ] {
+        let r = root();
+        make_backup(&r.root, |f| {
+            f.account("acc1", "id-1", 100);
+            f.gate("acc1", "blocked", None, Some("w0"), Some(1_000));
+        });
+        make_live(&r.root, |f| {
+            f.account("acc1", "id-1", 100);
+            f.gate("acc1", "blocked", None, Some("w0"), Some(end));
+        });
+        recover(&r.root, Branch::MergeForward);
+        let c = assert_every_case(&r.root);
+        assert_eq!(
+            gate_state(&c, "acc1"),
+            (want.0.into(), want.1.map(str::to_string), Some(end))
+        );
+    }
 }
 
 #[test]
@@ -534,7 +541,8 @@ fn t51_q14_active_generation_never_taken_from_dropped_id() {
             &c,
             "SELECT group_concat(n, ',') FROM (SELECT n FROM generation ORDER BY n)"
         ),
-        "1,2"
+        "1",
+        "**A11** a generation that is still unpromoted after the merge is removed"
     );
     assert!(
         !r.root

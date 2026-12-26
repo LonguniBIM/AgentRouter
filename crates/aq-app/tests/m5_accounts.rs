@@ -785,7 +785,7 @@ fn t47_promoted_generations_are_never_deleted() {
 /// - `Store::discard_generation` (refuses a promoted or active generation),
 /// - `store::remove_added` (an Add of this process, or its own mark at start-up, and never an id
 ///   that is in the catalog), and the empty `<id>\` a failed Re-login had created,
-/// - the activation's `bin\` junction and recovery's own work folder,
+/// - the activation's `bin\` junction and recovery's own work folder (R5, and the end of a takeover),
 /// - `Scratch` of the wake request: the new folder it created itself under the temp directory.
 #[test]
 fn t47_no_other_code_path_deletes_folders() {
@@ -819,7 +819,7 @@ fn t47_no_other_code_path_deletes_folders() {
         ("crates/aq-providers/src/wake.rs", 1),
         ("crates/aq-store/src/fsutil.rs", 2),
         ("crates/aq-store/src/junction.rs", 3),
-        ("crates/aq-store/src/recovery.rs", 1),
+        ("crates/aq-store/src/recovery.rs", 2),
         ("crates/aq-store/src/store.rs", 4),
     ]
     .into_iter()

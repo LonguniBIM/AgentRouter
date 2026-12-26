@@ -42,7 +42,7 @@ impl Quiesce for Ignore {
 
 fn req<'a>(to: &'a str) -> Request<'a> {
     Request {
-        from: "0.1.0",
+        from: "0.2.1",
         to,
         target_schema: aq_store::BUILD_SCHEMA,
         owner: OWNER,
@@ -71,7 +71,7 @@ fn claim(id: &str, unit: &str, identity: &str) -> Claim {
     }
 }
 
-/// A data root with two accounts, opt-ins on, and builds 0.1.0 and 0.2.0 installed.
+/// A data root with two accounts, opt-ins on, and builds 0.2.1 and 0.3.0 installed.
 fn setup() -> Root {
     let r = root();
     {
@@ -81,7 +81,7 @@ fn setup() -> Root {
         s.set_optin("acc1", "", "auto_switch", true, NOW).unwrap();
         s.set_optin("acc1", "", "wake", true, NOW).unwrap();
     }
-    for v in ["0.1.0", "0.2.0"] {
+    for v in ["0.2.1", "0.3.0"] {
         std::fs::create_dir_all(r.root.versions_dir().join(v)).unwrap();
         std::fs::write(r.root.versions_dir().join(v).join("aq.exe"), v).unwrap();
     }
@@ -101,10 +101,10 @@ fn t48_activation_done_suspends_automation_and_switches_bin() {
     let r = setup();
     let h = FailAt::none();
     assert_eq!(
-        e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &h)).unwrap(),
+        e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &h)).unwrap(),
         Outcome::Done
     );
-    assert_eq!(bin_version(&r.root), "0.2.0");
+    assert_eq!(bin_version(&r.root), "0.3.0");
     let s = reader(&r.root);
     let g = s.gates().unwrap();
     assert!(g.automation_suspended, "OD-3");
@@ -119,12 +119,12 @@ fn t48_activation_done_suspends_automation_and_switches_bin() {
             .len(),
         1
     );
-    // Rollback to 0.1.0 within the same major: no restore, nothing lost.
+    // Rollback to 0.2.1 within the same major: no restore, nothing lost.
     assert_eq!(
-        e2e::activate(&r.root, &req("0.1.0"), &fast(&Ignore, &h)).unwrap(),
+        e2e::activate(&r.root, &req("0.2.1"), &fast(&Ignore, &h)).unwrap(),
         Outcome::Done
     );
-    assert_eq!(bin_version(&r.root), "0.1.0");
+    assert_eq!(bin_version(&r.root), "0.2.1");
     assert_eq!(reader(&r.root).accounts().unwrap().len(), 2);
 }
 
@@ -147,7 +147,7 @@ fn t48_failure_after_each_step_resumes_never_skipping_step_3() {
         let r = setup();
         // An earlier build at bin\ so that A7 replaces a link.
         let h0 = FailAt::none();
-        e2e::activate(&r.root, &req("0.1.0"), &fast(&Ignore, &h0)).unwrap();
+        e2e::activate(&r.root, &req("0.2.1"), &fast(&Ignore, &h0)).unwrap();
         {
             let (_w, s) = writer(&r.root);
             s.conn()
@@ -156,7 +156,7 @@ fn t48_failure_after_each_step_resumes_never_skipping_step_3() {
             s.set_optin("acc1", "", "wake", true, NOW).unwrap();
         }
         let h = FailAt::new(p, Fault::Crash);
-        let e = e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &h)).unwrap_err();
+        let e = e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &h)).unwrap_err();
         assert!(matches!(e, Error::Injected(_)), "{p}: {e}");
         let j = Journal::read(&r.root).unwrap().unwrap();
         assert!(!j.is_done(), "{p}");
@@ -174,7 +174,7 @@ fn t48_failure_after_each_step_resumes_never_skipping_step_3() {
         // A new owner resumes from the recorded step.
         let resumed = FailAt::none();
         assert_eq!(
-            e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &resumed)).unwrap(),
+            e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &resumed)).unwrap(),
             Outcome::Done,
             "{p}"
         );
@@ -188,7 +188,7 @@ fn t48_failure_after_each_step_resumes_never_skipping_step_3() {
             "{p}: resumed from step {recorded}, not 1"
         );
         assert!(!reader(&r.root).optin("acc1", "", "wake").unwrap(), "{p}");
-        assert_eq!(bin_version(&r.root), "0.2.0", "{p}");
+        assert_eq!(bin_version(&r.root), "0.3.0", "{p}");
         let j = Journal::read(&r.root).unwrap().unwrap();
         assert_eq!(j.owner, OWNER);
         assert!(j.is_done());
@@ -200,7 +200,7 @@ fn t48_failure_after_each_step_resumes_never_skipping_step_3() {
 #[test]
 fn t48_q16_bin_junction_retargeted_in_place_never_absent() {
     let r = setup();
-    e2e::activate(&r.root, &req("0.1.0"), &fast(&Ignore, &FailAt::none())).unwrap();
+    e2e::activate(&r.root, &req("0.2.1"), &fast(&Ignore, &FailAt::none())).unwrap();
     assert!(aq_store::junction::is_junction(&r.root.bin_dir()));
     let root = r.root.clone();
     let probe = Probe(move |p: &str| {
@@ -218,11 +218,11 @@ fn t48_q16_bin_junction_retargeted_in_place_never_absent() {
         );
     });
     assert_eq!(
-        e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &probe)).unwrap(),
+        e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &probe)).unwrap(),
         Outcome::Done
     );
     assert!(aq_store::junction::is_junction(&r.root.bin_dir()));
-    assert_eq!(bin_version(&r.root), "0.2.0");
+    assert_eq!(bin_version(&r.root), "0.3.0");
 }
 
 /// Q16: an older plain `bin\` directory is replaced by the junction once; a crash at each
@@ -235,18 +235,18 @@ fn t48_q16_plain_bin_directory_replaced_by_junction_resumable() {
         std::fs::write(r.root.bin_dir().join("aq.exe"), "legacy").unwrap();
         let e = e2e::activate(
             &r.root,
-            &req("0.2.0"),
+            &req("0.3.0"),
             &fast(&Ignore, &FailAt::new(p, Fault::Crash)),
         )
         .unwrap_err();
         assert!(matches!(e, Error::Injected(_)), "{p}: {e}");
         assert_eq!(
-            e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &FailAt::none())).unwrap(),
+            e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &FailAt::none())).unwrap(),
             Outcome::Done,
             "{p}"
         );
         assert!(aq_store::junction::is_junction(&r.root.bin_dir()), "{p}");
-        assert_eq!(bin_version(&r.root), "0.2.0", "{p}");
+        assert_eq!(bin_version(&r.root), "0.3.0", "{p}");
         assert!(
             r.root.path().join("bin.new").symlink_metadata().is_err(),
             "{p}"
@@ -257,7 +257,7 @@ fn t48_q16_plain_bin_directory_replaced_by_junction_resumable() {
         );
         // The versions\ tree is untouched by removing the old link.
         assert!(
-            r.root.versions_dir().join("0.1.0").join("aq.exe").is_file(),
+            r.root.versions_dir().join("0.2.1").join("aq.exe").is_file(),
             "{p}"
         );
     }
@@ -296,7 +296,7 @@ fn t48_dispatches_between_step_1_and_3_are_aborted_nothing_sent() {
         }
     });
     assert_eq!(
-        e2e::activate(&r.root, &req("0.2.0"), &fast(&gui, &probe)).unwrap(),
+        e2e::activate(&r.root, &req("0.3.0"), &fast(&gui, &probe)).unwrap(),
         Outcome::Done
     );
     assert_eq!(*sent.borrow(), 0, "nothing sent");
@@ -320,7 +320,7 @@ fn t48_non_terminal_action_blocks_resolved_in_blocked_mode_then_resumes() {
         s.quarantine_reset("r0", "timeout", NOW).unwrap();
     }
     let h = FailAt::none();
-    let out = e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &h)).unwrap();
+    let out = e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &h)).unwrap();
     assert!(
         matches!(&out, Outcome::Blocked(s) if s.contains("not terminal")),
         "{out:?}"
@@ -332,7 +332,7 @@ fn t48_non_terminal_action_blocks_resolved_in_blocked_mode_then_resumes() {
     // A GUI started in blocked mode: restart rules and Acknowledge only.
     let bm = BlockedMode::take_over(&r.root, OWNER, NOW).unwrap();
     // A second initiator meanwhile → exit 9.
-    let e = e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &h)).unwrap_err();
+    let e = e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &h)).unwrap_err();
     assert_eq!(e.activate_exit_code(), 9);
     // No new dispatch is admitted in blocked mode.
     bm.store()
@@ -354,7 +354,7 @@ fn t48_non_terminal_action_blocks_resolved_in_blocked_mode_then_resumes() {
     );
     // The user resumes.
     assert_eq!(
-        bm.resume(&r.root, &req("0.2.0"), &fast(&Ignore, &h))
+        bm.resume(&r.root, &req("0.3.0"), &fast(&Ignore, &h))
             .unwrap(),
         Outcome::Done
     );
@@ -364,7 +364,7 @@ fn t48_non_terminal_action_blocks_resolved_in_blocked_mode_then_resumes() {
         s.action_state("r0").unwrap(),
         ("acknowledged".into(), Some("unknown".into()))
     );
-    assert_eq!(bin_version(&r.root), "0.2.0");
+    assert_eq!(bin_version(&r.root), "0.3.0");
 }
 
 fn bin_version_or_none(root: &DataRoot) -> Option<String> {
@@ -376,7 +376,7 @@ fn t48_quiesce_timeout_blocked_nothing_changed() {
     let r = setup();
     let gui = Gui::start(&r.root); // never exits
     let h = FailAt::none();
-    let out = e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &h)).unwrap();
+    let out = e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &h)).unwrap();
     assert!(
         matches!(&out, Outcome::Blocked(s) if s.contains("quiesce timeout")),
         "{out:?}"
@@ -395,7 +395,7 @@ fn t48_admission_lock_timeout_exit_8_no_journal() {
     let r = setup();
     let held = AdmissionLock::shared(&r.root, Duration::from_secs(1)).unwrap();
     let h = FailAt::none();
-    let e = e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &h)).unwrap_err();
+    let e = e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &h)).unwrap_err();
     assert!(matches!(e, Error::AdmissionTimeout));
     assert_eq!(e.activate_exit_code(), 8);
     assert!(!r.root.activation_json().exists(), "no journal");
@@ -403,7 +403,7 @@ fn t48_admission_lock_timeout_exit_8_no_journal() {
     assert_eq!(aq_store::lock::PUBLICATION_WAIT, Duration::from_secs(10));
     // Nothing changed: a later activation starts from step 1.
     assert_eq!(
-        e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &h)).unwrap(),
+        e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &h)).unwrap(),
         Outcome::Done
     );
 }
@@ -417,7 +417,7 @@ fn t48_two_initiators_second_exits_9() {
         if p.starts_with('A') && p != "A8" {
             let h = FailAt::none();
             // `aq activate` again.
-            let e = e2e::activate(&root2, &req("0.2.0"), &fast(&Ignore, &h)).unwrap_err();
+            let e = e2e::activate(&root2, &req("0.3.0"), &fast(&Ignore, &h)).unwrap_err();
             assert_eq!(e.activate_exit_code(), 9, "{p}");
             // A GUI trying to resume.
             assert!(
@@ -431,7 +431,7 @@ fn t48_two_initiators_second_exits_9() {
         }
     });
     assert_eq!(
-        e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &probe)).unwrap(),
+        e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &probe)).unwrap(),
         Outcome::Done
     );
     assert!(*checked.borrow() >= 8);
@@ -440,7 +440,7 @@ fn t48_two_initiators_second_exits_9() {
 #[test]
 fn t48_cross_major_rollback_opens_read_only() {
     let r = setup();
-    // The database was migrated by a 2.x build; this 1.0 build is the rollback target.
+    // The database was migrated by a 2.x build; this 1.1 build is the rollback target.
     rusqlite::Connection::open(r.root.state_db())
         .unwrap()
         .pragma_update(None, "user_version", 200)
@@ -465,17 +465,17 @@ fn t48_cross_major_rollback_opens_read_only() {
 #[test]
 fn t48_first_activation_on_a_clean_root_finishes() {
     let r = root();
-    std::fs::create_dir_all(r.root.versions_dir().join("0.1.0")).unwrap();
+    std::fs::create_dir_all(r.root.versions_dir().join("0.2.1")).unwrap();
     let h = FailAt::none();
-    let out = e2e::activate(&r.root, &req("0.1.0"), &fast(&Ignore, &h)).unwrap();
+    let out = e2e::activate(&r.root, &req("0.2.1"), &fast(&Ignore, &h)).unwrap();
     assert_eq!(out, Outcome::Done);
     assert!(r.root.state_db().exists());
     assert!(Journal::read(&r.root).unwrap().unwrap().is_done());
     // A data root that shows earlier use but has no database still asks for recovery.
     let r = root();
-    std::fs::create_dir_all(r.root.versions_dir().join("0.1.0")).unwrap();
+    std::fs::create_dir_all(r.root.versions_dir().join("0.2.1")).unwrap();
     std::fs::create_dir_all(r.root.backups_dir()).unwrap();
-    let e = e2e::activate(&r.root, &req("0.1.0"), &fast(&Ignore, &h));
+    let e = e2e::activate(&r.root, &req("0.2.1"), &fast(&Ignore, &h));
     assert!(!matches!(e, Ok(Outcome::Done)), "{e:?}");
     assert!(!r.root.state_db().exists());
 }
@@ -498,7 +498,7 @@ fn t48_d25_read_only_build_refuses_before_step_1() {
             .unwrap();
         let before = std::fs::read(r.root.state_db()).unwrap();
         let h = FailAt::none();
-        let e = e2e::activate(&r.root, &req("0.2.0"), &fast(&Ignore, &h)).unwrap_err();
+        let e = e2e::activate(&r.root, &req("0.3.0"), &fast(&Ignore, &h)).unwrap_err();
         assert_eq!(e.activate_exit_code(), 7, "{e}");
         assert!(e.to_string().contains(why), "{e}");
         assert!(Journal::read(&r.root).unwrap().is_none());
@@ -510,8 +510,8 @@ fn t48_d25_read_only_build_refuses_before_step_1() {
 fn t48_step_6_without_migration_path_blocks() {
     let r = setup();
     let h = FailAt::none();
-    let mut rq = req("0.2.0");
-    rq.target_schema = SchemaVersion { major: 1, minor: 1 };
+    let mut rq = req("0.3.0");
+    rq.target_schema = SchemaVersion { major: 1, minor: 2 };
     let out = e2e::activate(&r.root, &rq, &fast(&Ignore, &h)).unwrap();
     assert!(
         matches!(&out, Outcome::Blocked(s) if s.contains("no migration")),

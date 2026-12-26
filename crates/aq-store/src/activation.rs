@@ -7,10 +7,10 @@
 
 use crate::fsutil;
 use crate::hooks::Hooks;
-use crate::journal::{Journal, JournalKind, JournalState, Step};
+use crate::journal::{Journal, JournalState, Step};
 use crate::lock::{ActivationLock, PUBLICATION_WAIT, WriterLock};
 use crate::paths::DataRoot;
-use crate::schema::SchemaVersion;
+use crate::schema::{MIN_WRITER_MINOR, SchemaVersion};
 use crate::store::{OpenOutcome, Store};
 use crate::{Error, Result, junction};
 use std::time::Duration;
@@ -43,7 +43,51 @@ impl Quiesce for NamedEventQuiesce {
     }
 }
 
-/// One schema migration (step 6). Schema 1.0 has none.
+/// The oldest build that `aq activate` accepts as a target (§6.7 Rollback, D77): an older one
+/// deletes login folders after a state loss and does not know deleted rows.
+pub const OLDEST_TARGET: (u32, u32, u32) = (0, 2, 1);
+
+/// Whether `v` is this version or a later one. A pre-release of the oldest target is older than
+/// it, and a word that is no version is not known to be newer.
+fn target_allowed(v: &str) -> bool {
+    let core = v.split('+').next().unwrap_or_default();
+    let (core, pre) = match core.split_once('-') {
+        Some((c, _)) => (c, true),
+        None => (core, false),
+    };
+    let n: Option<Vec<u32>> = core.split('.').map(|p| p.parse().ok()).collect();
+    match n.as_deref() {
+        Some([a, b, c]) => {
+            let v = (*a, *b, *c);
+            v > OLDEST_TARGET || (v == OLDEST_TARGET && !pre)
+        }
+        _ => false,
+    }
+}
+
+/// The build that `bin\` points to.
+pub fn active_version(root: &DataRoot) -> Option<String> {
+    let bin = std::fs::canonicalize(root.bin_dir()).ok()?;
+    let versions = std::fs::canonicalize(root.versions_dir()).ok()?;
+    (bin.parent() == Some(&versions)).then(|| Some(bin.file_name()?.to_str()?.to_string()))?
+}
+
+/// Whether `bin\` points to a build before v0.2.1: the update must still be activated.
+pub fn active_is_too_old(root: &DataRoot) -> bool {
+    active_version(root).is_some_and(|v| !target_allowed(&v))
+}
+
+fn check_target(v: &str) -> Result<()> {
+    if target_allowed(v) {
+        return Ok(());
+    }
+    let (a, b, c) = OLDEST_TARGET;
+    Err(Error::Refused(format!(
+        "{v} is older than {a}.{b}.{c}: there is no way back to it"
+    )))
+}
+
+/// One schema migration (step 6).
 pub struct Migration {
     pub from: SchemaVersion,
     pub to: SchemaVersion,
@@ -51,7 +95,11 @@ pub struct Migration {
 }
 
 pub fn migrations() -> &'static [Migration] {
-    &[]
+    &[Migration {
+        from: SchemaVersion { major: 1, minor: 0 },
+        to: SchemaVersion { major: 1, minor: 1 },
+        sql: "UPDATE meta SET min_writer_minor = 1 WHERE id = 1;",
+    }]
 }
 
 pub struct Request<'a> {
@@ -117,12 +165,20 @@ pub fn activate(root: &DataRoot, req: &Request<'_>, env: &Env<'_>) -> Result<Out
     if let Some(why) = read_only_reason(root, env.build) {
         return Err(Error::ReadOnly(why));
     }
+    check_target(req.to)?;
     let journal = match Journal::read(root)? {
         Some(j) if !j.is_done() => {
-            if j.kind != JournalKind::Activation {
+            if j.is_recovery() {
+                if j.is_old_format() {
+                    return Err(Error::Refused(format!(
+                        "a recovery of an older build is pending. Open {} and choose Rebuild \
+                         from the saved copies",
+                        window_of(root, req.to).display()
+                    )));
+                }
                 return Err(Error::Journal("a recovery journal is pending".into()));
             }
-            j
+            take_over(root, j, env.publication_wait)?
         }
         _ => {
             // A clean data root (§5.1) gets its empty database first. Otherwise the journal
@@ -137,6 +193,22 @@ pub fn activate(root: &DataRoot, req: &Request<'_>, env: &Env<'_>) -> Result<Out
         }
     };
     run(root, alock, None, journal, req, env)
+}
+
+/// The window of the build `version`, for a message.
+pub fn window_of(root: &DataRoot, version: &str) -> std::path::PathBuf {
+    root.versions_dir().join(version).join("aq-gui.exe")
+}
+
+/// §6.7 *An old-format journal*: under `activation.lock`, the target rule, then the same journal
+/// in format 2, before any step.
+fn take_over(root: &DataRoot, mut j: Journal, wait: Duration) -> Result<Journal> {
+    check_target(j.to.as_deref().unwrap_or_default())?;
+    if j.is_old_format() {
+        j.kind.take_over();
+        j.publish(root, wait)?;
+    }
+    Ok(j)
 }
 
 /// Creates the empty database of a clean data root (§5.1) as the writer. A window that holds the
@@ -229,7 +301,7 @@ fn run(
     req: &Request<'_>,
     env: &Env<'_>,
 ) -> Result<Outcome> {
-    let resume_at = j.activation_step().unwrap_or(1).max(2);
+    let mut resume_at = j.activation_step().unwrap_or(1).max(2);
     j.owner = req.owner;
     let to = j.to.clone().unwrap_or_else(|| req.to.to_string());
 
@@ -263,6 +335,14 @@ fn run(
         record(root, &mut j, 3, env)?;
     }
     let store = open_owned(root, &writer, env.build, req.now)?;
+    // A journal can name a later step than the state has reached (an older build finished or ran
+    // it), so what is there decides: steps 5 to 7 are repeated when their result is missing.
+    if store.found_schema() < req.target_schema {
+        resume_at = resume_at.min(5);
+    }
+    if !junction::points_to(&root.bin_dir(), &root.versions_dir().join(&to)) {
+        resume_at = resume_at.min(7);
+    }
     env.hooks.at("A3:before")?;
     store.suspend_automation(req.now)?;
     env.hooks.at("A3")?;
@@ -338,13 +418,46 @@ fn run(
 
     // Step 8: finish.
     record(root, &mut j, 8, env)?;
+    let found = store_schema(&store)?;
     drop(store);
+    if let Some(why) = unfinished(root, &to, found, req.target_schema) {
+        return block(root, &mut j, why, env);
+    }
     j.state = JournalState::Done;
     j.publish(root, env.publication_wait)?;
     env.hooks.at("A8")?;
     drop(writer);
     drop(alock);
     Ok(Outcome::Done)
+}
+
+/// `user_version` and `min_writer_minor` as they are now.
+fn store_schema(store: &Store) -> Result<(SchemaVersion, u32)> {
+    let v: i64 = store
+        .conn()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    Ok((
+        SchemaVersion::from_user_version(v),
+        store.gates()?.min_writer_minor,
+    ))
+}
+
+/// Step 8: why the activation is not finished, if it is not. A rollback within the major leaves
+/// the later schema.
+fn unfinished(
+    root: &DataRoot,
+    to: &str,
+    (found, min_writer): (SchemaVersion, u32),
+    target: SchemaVersion,
+) -> Option<String> {
+    if found.major != target.major || found < target || min_writer < MIN_WRITER_MINOR {
+        return Some(format!(
+            "the state has schema {}.{} (writer {min_writer}), not {}.{}",
+            found.major, found.minor, target.major, target.minor
+        ));
+    }
+    (!junction::points_to(&root.bin_dir(), &root.versions_dir().join(to)))
+        .then(|| format!("bin does not point to build {to}"))
 }
 
 /// Step 7 (SPEC question Q16, Owner decision): `bin\` is a junction to `versions\<x.y.z>\`.
@@ -398,8 +511,9 @@ impl BlockedMode {
     pub fn take_over(root: &DataRoot, owner: i64, now: i64) -> Result<BlockedMode> {
         let alock = ActivationLock::try_acquire(root)?;
         let journal = Journal::read(root)?
-            .filter(|j| j.kind == JournalKind::Activation && j.state == JournalState::Blocked)
+            .filter(|j| j.is_activation() && j.state == JournalState::Blocked)
             .ok_or_else(|| Error::Journal("no blocked activation".into()))?;
+        let journal = take_over(root, journal, PUBLICATION_WAIT)?;
         let writer = WriterLock::try_acquire(root, owner)?;
         let store = open_owned(root, &writer, crate::BUILD_SCHEMA, now)?;
         Ok(BlockedMode {

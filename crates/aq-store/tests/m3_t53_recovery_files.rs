@@ -384,7 +384,7 @@ fn t53_second_initiator_during_each_step_exits_9_and_admissions_fail_closed() {
         let env = aq_store::activation::Env::new(&q, &h);
         let req = aq_store::activation::Request {
             from: "0.1.0",
-            to: "0.2.0",
+            to: "0.3.0",
             target_schema: aq_store::BUILD_SCHEMA,
             owner: 1,
             now: NOW,

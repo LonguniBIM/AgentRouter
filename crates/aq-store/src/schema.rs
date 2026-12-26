@@ -1,4 +1,6 @@
-//! `state.db` schema 1.0 (SPEC §6.6): `PRAGMA user_version = major × 100 + minor = 100`.
+//! `state.db` schema 1.1 (SPEC §6.6): `PRAGMA user_version = major × 100 + minor = 101`. It has
+//! the tables, columns and constraints of 1.0; only the two numbers differ (§6.7 step 6), because
+//! the live predicate and the wake guard are action invariants that a 1.0 build does not keep.
 //!
 //! Every action invariant is a database constraint or trigger, so an older build of the same
 //! major cannot break it (§6.7 schema policy):
@@ -37,9 +39,10 @@ impl SchemaVersion {
 }
 
 /// The schema this build writes.
-pub const BUILD_SCHEMA: SchemaVersion = SchemaVersion { major: 1, minor: 0 };
-/// `meta.min_writer_minor` written by this build (§6.7): 1.0 introduces every invariant.
-pub const MIN_WRITER_MINOR: u32 = 0;
+pub const BUILD_SCHEMA: SchemaVersion = SchemaVersion { major: 1, minor: 1 };
+/// `meta.min_writer_minor` written by this build (§6.7): 1.1 adds the live predicate and the wake
+/// guard.
+pub const MIN_WRITER_MINOR: u32 = 1;
 
 /// Tables in dependency order: the R7b load order of §6.7, with `shim_target` (not merged,
 /// always empty after recovery) after `unit_state`. `logicalDigest` uses the same order.
@@ -200,7 +203,7 @@ pub fn primary_key(table: &str) -> &'static [&'static str] {
 
 const ID_CHECK: &str = "length(id) BETWEEN 1 AND 40 AND id NOT GLOB '*[^a-z0-9-]*'";
 
-/// The live DDL of schema 1.0.
+/// The live DDL (1.0 and 1.1).
 pub fn live_ddl() -> String {
     let checks = action_checks()
         .into_iter()
@@ -445,7 +448,7 @@ BEGIN SELECT RAISE(ABORT, 'action: gate closed'); END;
     )
 }
 
-/// Create the 1.0 schema in an empty database and its `meta` and `catalog` rows.
+/// Create the live schema in an empty database and its `meta` and `catalog` rows.
 pub fn create(conn: &Connection, now: i64, recovery_state: &str) -> rusqlite::Result<()> {
     conn.execute_batch(&live_ddl())?;
     conn.execute(
@@ -610,7 +613,7 @@ mod tests {
 
     #[test]
     fn user_version_is_major_times_100_plus_minor() {
-        assert_eq!(BUILD_SCHEMA.user_version(), 100);
+        assert_eq!(BUILD_SCHEMA.user_version(), 101);
         let c = live();
         let v: i64 = c
             .query_row("PRAGMA user_version", [], |r| r.get(0))

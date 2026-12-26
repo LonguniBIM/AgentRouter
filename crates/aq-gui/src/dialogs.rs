@@ -7,8 +7,8 @@ use aq_app::engine::{Cmd, Flow, FlowKind, Mode};
 use aq_app::inventory::FlowError;
 use aq_core::model::{ProfileKind, Provider};
 use aq_core::wake::{SuspendReason, reenable_dialog_text, suspend_text};
-use aq_store::journal::{Branch, Choice, Classification, RStep};
-use aq_store::recovery::Leave;
+use aq_store::journal::{Branch, Choice, Classification, Gone, RStep};
+use aq_store::recovery::{Leave, OldLive};
 use eframe::egui::{self, Id, Key, Modal, RichText, ScrollArea, Ui};
 use std::path::PathBuf;
 
@@ -845,7 +845,38 @@ pub fn recovery(app: &mut App, ui: &mut Ui) {
             ui.add_space(8.0);
             let folder = app.cfg.root.path().display();
             let files = b.files.join(", ");
-            if b.step == RStep::R3 {
+            if let Some(lost) = &b.evidence {
+                let lost: Vec<String> = lost
+                    .iter()
+                    .map(|f| {
+                        let what = match f.reason {
+                            Gone::Missing => "missing",
+                            Gone::Changed => "changed",
+                        };
+                        format!("{} ({what})", f.name)
+                    })
+                    .collect();
+                if lost.is_empty() {
+                    ui.label("The saved copies are complete again. Try again to go on.");
+                } else {
+                    ui.label(format!(
+                        "A saved copy of the old database is not what it was: {}. Put it back \
+                         into the `lost` folder of this recovery and try again.",
+                        lost.join(", ")
+                    ));
+                    ui.label(
+                        "Or go on without the lost state. This gives up everything that only the \
+                         lost state knew; a backup or an empty list remains. It cannot be undone \
+                         for this recovery, even if the file comes back. Login folders stay on \
+                         disk.",
+                    );
+                }
+            } else if b.rebuild {
+                ui.label(
+                    "The finished database did not pass its checks. It can be set aside and built \
+                     again from the saved copies.",
+                );
+            } else if b.step == RStep::R3 {
                 ui.label(format!(
                     "Changed or missing in {folder}: {files}. Put it back and try again, or start \
                      over with the files as they are now."
@@ -867,10 +898,43 @@ pub fn recovery(app: &mut App, ui: &mut Ui) {
                 if ui.button("Try again").clicked() {
                     send = Some(Cmd::LeaveBlockedRecovery(Leave::TryAgain));
                 }
+                if b.evidence.as_ref().is_some_and(|e| !e.is_empty())
+                    && ui.button("Go on without the lost state").clicked()
+                {
+                    send = Some(Cmd::LeaveBlockedRecovery(Leave::WithoutLost));
+                }
+                if b.rebuild && ui.button("Rebuild from the saved copies").clicked() {
+                    send = Some(Cmd::LeaveBlockedRecovery(Leave::Rebuild));
+                }
                 if b.start_over && ui.button("Start over").clicked() {
                     send = Some(Cmd::LeaveBlockedRecovery(Leave::StartOver));
                 }
             });
+        }
+        Mode::OldRecovery(live) => {
+            big(ui, "A recovery of an older version is not finished");
+            ui.label(
+                "This version does not go on with a database that the older version made. It \
+                 builds the state again from the saved copies.",
+            );
+            ui.label(match live {
+                OldLive::None => "There is no database of the older version to set aside.",
+                OldLive::Untouched => "The older version had not deleted anything yet.",
+                OldLive::Recognised => {
+                    "The database that the older version made is recognised. It is set aside in \
+                     the folder of this recovery and kept."
+                }
+                OldLive::NotRecognised => {
+                    "The database files that are there now are not recognised: something has \
+                     written to them. They are set aside in the folder of this recovery and kept, \
+                     but not read."
+                }
+            });
+            ui.label("Login folders are not changed. Nothing is written until you choose.");
+            ui.add_space(12.0);
+            if ui.button("Rebuild from the saved copies").clicked() {
+                send = Some(Cmd::LeaveBlockedRecovery(Leave::Rebuild));
+            }
         }
         Mode::Failed(why) => {
             big(ui, "AI Quota could not start");

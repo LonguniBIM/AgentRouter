@@ -134,7 +134,7 @@ fn recover(
         "root": root.path(),
         "owner": owner,
         "now": now,
-        "leave": leave.map(|l| match l { Leave::TryAgain => "try_again", Leave::StartOver => "start_over" }),
+        "leave": leave.map(|l| match l { Leave::TryAgain => "try_again", Leave::StartOver => "start_over", Leave::Rebuild => "rebuild", Leave::WithoutLost => "without_lost" }),
         "publicationWaitMs": ms(env.publication_wait),
         "writerWaitMs": ms(env.writer_wait),
     });

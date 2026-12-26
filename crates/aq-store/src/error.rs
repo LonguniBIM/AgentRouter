@@ -20,6 +20,9 @@ pub enum Error {
     UnknownId(String),
     /// The database is open read-only (§6.7 schema policy) or the caller is not the writer.
     ReadOnly(String),
+    /// `aq activate` refuses before anything is written (§6.7): a target older than v0.2.1, or a
+    /// recovery of an older build is pending.
+    Refused(String),
     /// A gate refused the operation (§6.7): journal not `done`, recovery pending, automation
     /// suspended, reset withheld.
     GateClosed(String),
@@ -42,7 +45,7 @@ impl Error {
             Error::ActivationBusy => 9,
             Error::AdmissionTimeout => 8,
             // D25: this build would open the state read-only; nothing was changed.
-            Error::ReadOnly(_) => 7,
+            Error::ReadOnly(_) | Error::Refused(_) => 7,
             _ => 1,
         }
     }
@@ -64,6 +67,7 @@ impl fmt::Display for Error {
             Error::AdmissionTimeout => write!(f, "admission lock not obtained in time"),
             Error::UnknownId(id) => write!(f, "unknown id: {id}"),
             Error::ReadOnly(r) => write!(f, "read-only: {r}"),
+            Error::Refused(r) => write!(f, "refused: {r}"),
             Error::GateClosed(r) => write!(f, "gate closed: {r}"),
             Error::NoRowChanged(r) => write!(f, "no row changed: {r}"),
             Error::Journal(r) => write!(f, "journal: {r}"),

@@ -172,6 +172,7 @@ impl Lab {
         std::fs::copy(fakes().join("fake-codex.exe"), &codex).unwrap();
         std::fs::copy(fakes().join("fake-agy.exe"), &agy).unwrap();
         let cfg = Config {
+            exe_dir: None,
             root: DataRoot::new(dir.join("AI-Quota")).unwrap(),
             codex: Some(codex),
             desktop_codex: None,
