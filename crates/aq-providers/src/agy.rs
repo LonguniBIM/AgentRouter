@@ -408,6 +408,36 @@ pub(crate) async fn run(
     Ok((String::from_utf8_lossy(&stdout).into_owned(), code))
 }
 
+/// `usage --json` with stderr too: the reason of a refusal may be on either stream.
+async fn run_usage(
+    binary: &Path,
+    kind: &AgyRun,
+    job: &Job,
+) -> Result<(String, String, Option<i32>), ReadError> {
+    let mut cmd = kind.command(binary, &USAGE_ARGS);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let (stdout, stderr, code) = job.run_captured_both(&mut cmd).await?;
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    Ok((text(&stdout), text(&stderr), code))
+}
+
+/// What `agy` says when Google wants the owner of the account to verify it in a browser.
+const VERIFICATION: [&str; 6] = [
+    "verification required",
+    "verification is required",
+    "verify your account",
+    "verify it's you",
+    "additional verification",
+    "validation_required",
+];
+
+fn asks_verification(output: &str) -> bool {
+    let t = output.to_lowercase();
+    VERIFICATION.iter().any(|w| t.contains(w))
+}
+
 impl AgyReader {
     pub fn new(job: Arc<Job>, versions: Arc<VersionCache>) -> Self {
         Self {
@@ -436,7 +466,8 @@ impl AgyReader {
             if bound_key.as_ref().is_some_and(|b| *b != key) {
                 return Err(ReadError::IdentityChanged);
             }
-            let (usage_stdout, usage_exit) = run(binary, kind, &USAGE_ARGS, &self.job).await?;
+            let (usage_stdout, usage_stderr, usage_exit) =
+                run_usage(binary, kind, &self.job).await?;
             let (status_after_stdout, after_exit) =
                 run(binary, kind, &STATUS_ARGS, &self.job).await?;
             // Signed out in between is a different identity too.
@@ -446,6 +477,9 @@ impl AgyReader {
             }
             let groups = match map_usage(&usage_stdout) {
                 Ok(g) => g,
+                Err(_) if asks_verification(&usage_stdout) || asks_verification(&usage_stderr) => {
+                    return Err(ReadError::VerificationRequired);
+                }
                 Err(e) if usage_exit != Some(0) => {
                     return Err(match e {
                         ReadError::Malformed(_) => ReadError::Provider(format!(
@@ -550,15 +584,7 @@ pub fn classify_login(output: &str, code: Option<i32>) -> AgyLoginFailure {
             ],
             F::RateLimit,
         ),
-        (
-            &[
-                "verification required",
-                "verify your account",
-                "verify it's you",
-                "additional verification",
-            ],
-            F::VerificationRequired,
-        ),
+        (&VERIFICATION, F::VerificationRequired),
         (
             &[
                 "not eligible",

@@ -708,3 +708,63 @@ fn t44_register_moves_a_card_whose_folder_changed_login() {
     });
     assert_eq!(cards(&lab, &e.snapshot(), Provider::Antigravity).len(), 3);
 }
+
+/// Google refuses the quota call until the account is verified in a browser: the card says so, for
+/// a registered folder and for the default login, and the published status stays `error`. After the
+/// verification the next read is a normal one.
+#[test]
+fn a_card_says_that_google_wants_the_account_verified() {
+    let lab = Lab::new();
+    let refused = |mut s: Value| {
+        let verify = "PERMISSION_DENIED (code 403): Verify your account to continue.";
+        s["usage"] = json!({ "status": "ERROR", "error": verify });
+        s["usageExit"] = json!(1);
+        s
+    };
+    let good = [agy_fixture()[0].scenario(), agy_fixture()[1].scenario()];
+    lab.write(&lab.cfg.user_home, "fake-agy.json", &good[0]);
+    let dir = lab.agy_folder("a", &good[1]);
+    let e = start(&lab);
+    wait_for("start", 30, || settled(&e));
+    flow(&e, Cmd::Register(Provider::Antigravity, dir.clone()));
+    let text = || {
+        cards(&lab, &e.snapshot(), Provider::Antigravity)
+            .iter()
+            .flat_map(|c| c.sections.iter().map(|s| s.status.clone()))
+            .collect::<Vec<_>>()
+    };
+    const ASKS: &str = "Not read: Google asks you to verify this account";
+    let healthy = |t: &[String]| t.len() >= 2 && t.iter().all(|s| !s.starts_with("Not read"));
+    wait_for("both read", 40, || settled(&e) && healthy(&text()));
+
+    lab.write(
+        &lab.cfg.user_home,
+        "fake-agy.json",
+        &refused(good[0].clone()),
+    );
+    lab.write(&dir, "fake-agy.json", &refused(good[1].clone()));
+    e.send(Cmd::Refresh(Some(Provider::Antigravity)));
+    wait_for("both refused", 40, || {
+        settled(&e) && text().iter().all(|s| s == ASKS)
+    });
+    let ext = id_of(&e.snapshot().model, "Ext 1");
+    assert_eq!(attempt(&e.snapshot(), &ext), Some(AttemptStatus::Error));
+
+    // Another failure is not said to be this one.
+    lab.write(
+        &dir,
+        "fake-agy.json",
+        &json!({ "email": good[1]["email"], "usageRaw": "", "usageExit": 1 }),
+    );
+    e.send(Cmd::Refresh(Some(Provider::Antigravity)));
+    wait_for("a plain error", 40, || {
+        settled(&e) && text().iter().any(|s| s == "Read failed: CLI error")
+    });
+
+    lab.write(&lab.cfg.user_home, "fake-agy.json", &good[0]);
+    lab.write(&dir, "fake-agy.json", &good[1]);
+    e.send(Cmd::Refresh(Some(Provider::Antigravity)));
+    wait_for("both read again", 40, || {
+        settled(&e) && attempt(&e.snapshot(), &ext) == Some(AttemptStatus::Ok) && healthy(&text())
+    });
+}

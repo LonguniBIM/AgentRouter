@@ -116,6 +116,8 @@ pub struct Runtime {
     cycles: u64,
     /// Accounts whose last successful look at the folder found another account (§5.4).
     foreign: BTreeSet<String>,
+    /// Scheduler units whose latest read said that the account must be verified.
+    unverified: BTreeSet<String>,
     /// The GUI coordinator writes the routing target (§4.3); a headless producer does not.
     pub routing: bool,
 }
@@ -180,6 +182,7 @@ impl Runtime {
             cycle: None,
             cycles: 0,
             foreign: BTreeSet::new(),
+            unverified: BTreeSet::new(),
             routing: false,
         };
         let interval = rt.interval();
@@ -295,6 +298,14 @@ impl Runtime {
 
     pub fn reload(&mut self) -> Result<()> {
         self.model = Model::load(&self.store, self.now(), &mut self.cache, &self.current)?;
+        for u in &mut self.model.units {
+            let key = match (&u.account, u.provider) {
+                (Some(_), _) => u.unit.as_str(),
+                (None, Provider::Codex) => DEFAULT_CODEX,
+                (None, Provider::Antigravity) => DEFAULT_AGY,
+            };
+            u.asks_verification = self.unverified.contains(key);
+        }
         Ok(())
     }
 
@@ -401,6 +412,7 @@ impl Runtime {
         self.coord
             .set_revision(self.store.gates()?.catalog_revision);
         self.foreign.remove(id);
+        self.unverified.remove(id);
         self.prev_idle.retain(|k, _| k.0 != id);
         self.notes.retain(|n| n.key.0 != id);
         self.wake_forget(id);
@@ -733,6 +745,11 @@ impl Runtime {
                 c.failed += usize::from(f.result.is_err());
             }
             self.note_owner(&f, generation);
+            if matches!(f.result, Err(ReadError::VerificationRequired)) {
+                self.unverified.insert(f.unit.clone());
+            } else {
+                self.unverified.remove(&f.unit);
+            }
             self.publish(&f, generation, now)?;
             self.reload()?;
             self.route(now)?;

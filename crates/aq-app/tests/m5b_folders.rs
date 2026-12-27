@@ -245,7 +245,10 @@ fn t59_older_folders_are_marked_after_a_verified_read() {
     );
     // Without a recovery\ folder no id was ever given twice: the same folder is marked.
     std::fs::remove_dir(lab.cfg.root.recovery_root()).unwrap();
-    drop(read(&two.id, AttemptStatus::Ok));
+    // The row of the earlier read already says `ok`, so wait for what the new read writes.
+    let e = read(&two.id, AttemptStatus::Ok);
+    wait_for("the mark", 30, || marked(&two).is_some());
+    drop(e);
     let (_w, store) = lab.writer();
     assert!(store.folder_proven(&store.account(&two.id).unwrap()));
     assert!(!store.folder_proven(&store.account(&foreign.id).unwrap()));

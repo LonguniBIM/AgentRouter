@@ -45,6 +45,9 @@ pub enum ReadError {
     Spawn(String),
     /// The CLI exited or reported an error that is not an auth failure.
     Provider(String),
+    /// The provider refuses this account until its owner verifies it in a browser. Published as
+    /// `error`: `attemptStatus` has no value of its own for it (§3.5).
+    VerificationRequired,
     /// The whole response could not be parsed (§3.3: a malformed whole response fails the attempt).
     Malformed(String),
     /// Not signed in, or the provider rejected the credentials.
@@ -66,6 +69,7 @@ impl ReadError {
             ReadError::Cancelled => "cancelled",
             ReadError::Spawn(_) => "spawn",
             ReadError::Provider(_) => "provider",
+            ReadError::VerificationRequired => "verification_required",
             ReadError::Malformed(_) => "malformed",
             ReadError::Auth(_) => "auth",
             ReadError::Refused(_) => "refused",
@@ -84,6 +88,7 @@ impl ReadError {
             ReadError::Cancelled
             | ReadError::Spawn(_)
             | ReadError::Provider(_)
+            | ReadError::VerificationRequired
             | ReadError::Refused(_) => AttemptStatus::Error,
         }
     }
@@ -96,6 +101,9 @@ impl fmt::Display for ReadError {
             ReadError::Cancelled => write!(f, "cancelled"),
             ReadError::Spawn(m) => write!(f, "could not start the CLI: {m}"),
             ReadError::Provider(m) => write!(f, "provider error: {m}"),
+            ReadError::VerificationRequired => {
+                write!(f, "the provider asks to verify this account")
+            }
             ReadError::Malformed(m) => write!(f, "malformed response: {m}"),
             ReadError::Auth(m) => write!(f, "auth failure: {m}"),
             ReadError::Refused(m) => write!(f, "refused: {m}"),

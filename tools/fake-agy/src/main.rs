@@ -6,7 +6,8 @@
 //! - `email`: the signed-in account; `null` = not signed in. `loginStatus`: `{stdout, exit}`
 //!   overrides the status output verbatim.
 //! - `usage`: the JSON document printed by `usage --json` (or `{"sequence": [...]}` by invocation);
-//!   `usageRaw`: a raw string printed instead; `usageExit`: its exit code.
+//!   `usageRaw`: a raw string printed instead; `usageExit`: its exit code;
+//!   `usageStderr`: a line printed to stderr.
 //! - `faults`: `usage` / `login` → `{"kind": "hang" | "malformed" | "truncate" | "exit"}` (or a
 //!   sequence).
 //!
@@ -217,6 +218,9 @@ fn main() {
         }
         ["usage", "--json"] => {
             apply_fault(&scenario, "usage", invocation, dir);
+            if let Some(e) = scenario.get("usageStderr").and_then(Value::as_str) {
+                eprintln!("{e}");
+            }
             if let Some(raw) = scenario.get("usageRaw").and_then(Value::as_str) {
                 print!("{raw}");
             } else {

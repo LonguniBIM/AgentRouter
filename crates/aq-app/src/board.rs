@@ -244,7 +244,8 @@ pub enum Empty {
     NoResults,
     NotSignedIn,
     Loading,
-    ReadFailed(AttemptStatus),
+    /// Why the default login could not be read.
+    ReadFailed(&'static str),
     CliMissing,
 }
 
@@ -297,11 +298,15 @@ pub fn attempt_text(a: AttemptStatus) -> &'static str {
 }
 
 /// As [`attempt_text`], for the card of `u`: an account's folder that returned another identity
-/// holds another account (§5.4, D75).
+/// holds another account (§5.4, D75), and the user can do something about a refusal that asks to
+/// verify the account.
 pub fn unit_attempt_text(u: &Unit, a: AttemptStatus) -> &'static str {
     match a {
         AttemptStatus::IdentityChanged if u.account.is_some() => {
             "Not used: its login folder holds another account"
+        }
+        AttemptStatus::Error if u.asks_verification => {
+            "Not read: Google asks you to verify this account"
         }
         a => attempt_text(a),
     }
@@ -606,10 +611,10 @@ pub fn build(
         } else if binary.is_none() {
             Empty::CliMissing
         } else {
-            match default.and_then(Unit::attempt_status) {
+            match default.and_then(|u| u.attempt_status().map(|a| (u, a))) {
                 None => Empty::Loading,
-                Some(AttemptStatus::AuthFailure | AttemptStatus::Ok) => Empty::NotSignedIn,
-                Some(a) => Empty::ReadFailed(a),
+                Some((_, AttemptStatus::AuthFailure | AttemptStatus::Ok)) => Empty::NotSignedIn,
+                Some((u, a)) => Empty::ReadFailed(unit_attempt_text(u, a)),
             }
         }
     });
