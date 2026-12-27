@@ -10,6 +10,7 @@ use aq_core::model::{Epoch, FieldState, ProfileKind, Provider, Settings, UnitVie
 use aq_core::ranking::{self, Recommendation};
 use aq_core::runway::Runway;
 use aq_core::wake::{SuspendReason, suspend_text};
+use aq_store::delete::LoginFolder;
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -295,6 +296,17 @@ pub fn attempt_text(a: AttemptStatus) -> &'static str {
     }
 }
 
+/// As [`attempt_text`], for the card of `u`: an account's folder that returned another identity
+/// holds another account (§5.4, D75).
+pub fn unit_attempt_text(u: &Unit, a: AttemptStatus) -> &'static str {
+    match a {
+        AttemptStatus::IdentityChanged if u.account.is_some() => {
+            "Not used: its login folder holds another account"
+        }
+        a => attempt_text(a),
+    }
+}
+
 fn stale_text(r: &StaleReason) -> String {
     match r {
         StaleReason::NoRow => "Not read yet".into(),
@@ -310,13 +322,29 @@ fn stale_text(r: &StaleReason) -> String {
     }
 }
 
+/// What an interrupted deletion left of the login folder of `u` (§5.10); nothing reads it then.
+pub fn folder_text(u: &Unit) -> Option<&'static str> {
+    match u.login_folder {
+        LoginFolder::PartlyDeleted => Some("Not signed in: its login folder was partly deleted"),
+        LoginFolder::Staged(_) => {
+            Some("Its login folder could not be put back. The next start of AI Quota tries again")
+        }
+        _ => None,
+    }
+}
+
 fn status(view: &UnitView, stale: Option<&StaleReason>, u: &Unit, s: &Settings) -> (String, Tone) {
+    if let Some(t) = folder_text(u) {
+        return (t.into(), Tone::Bad);
+    }
     if let Some(r) = stale {
         return match (r, u.attempt_status()) {
             (StaleReason::MissingField(_), Some(a)) if a != AttemptStatus::Ok => {
-                (attempt_text(a).into(), Tone::Bad)
+                (unit_attempt_text(u, a).into(), Tone::Bad)
             }
-            (StaleReason::LatestAttemptFailed(_), _) => (stale_text(r), Tone::Bad),
+            (StaleReason::LatestAttemptFailed(a), _) => {
+                (unit_attempt_text(u, *a).into(), Tone::Bad)
+            }
             _ => (stale_text(r), Tone::Muted),
         };
     }

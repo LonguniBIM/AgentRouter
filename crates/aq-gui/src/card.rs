@@ -33,10 +33,22 @@ pub enum Action {
     Relogin,
     /// §5.5, after a confirmation.
     Hide,
+    /// §5.10, after a confirmation: the last item of the menu.
+    Delete,
     /// The auto-switch opt-in of a managed Codex account (§4.1; D40).
     AutoSwitch(bool),
     /// The wake opt-in (§5.6). Turning a paused one on asks first (W8).
     Wake(bool),
+}
+
+/// The menu item that deletes an account of this kind (D73).
+pub fn delete_label(kind: aq_core::model::ProfileKind) -> Option<&'static str> {
+    use aq_core::model::ProfileKind;
+    match kind {
+        ProfileKind::Managed => Some("Delete…"),
+        ProfileKind::External => Some("Remove from list…"),
+        ProfileKind::Desktop => None,
+    }
 }
 
 /// What the card menu may offer.
@@ -47,6 +59,8 @@ pub struct Allow {
     /// Re-login may start: writable, no sign-in running, and for Antigravity an
     /// isolation-verified `agy` (§3.2, A2).
     pub relogin: bool,
+    /// Deleting may start: writable, and nothing else running (§5.10).
+    pub delete: bool,
     /// The installed CLI version starts windows (§5.6 W6), and the database is writable.
     pub wake: bool,
 }
@@ -446,6 +460,12 @@ fn menu_button(
         ui.separator();
         if ui.button("Manage all…").clicked() {
             out.push(Action::ManageAll);
+        }
+        // The default login is not the app's, so it cannot be deleted.
+        if let Some(t) = delete_label(c.kind)
+            && ui.add_enabled(allow.delete, egui::Button::new(t)).clicked()
+        {
+            out.push(Action::Delete);
         }
     };
     Popup::menu(&b).show(&mut items);

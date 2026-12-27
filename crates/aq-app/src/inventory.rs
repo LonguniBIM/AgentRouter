@@ -2,7 +2,7 @@
 //!
 //! Register never writes into the folder: it checks names, runs one read and stores the path.
 //! Add creates `g1` under the data root, runs the official interactive login there, reads the
-//! identity back, and deletes `g1` again on every outcome except success.
+//! identity back, and deletes its folder again on every outcome except success.
 
 use crate::config::Config;
 use aq_core::model::Provider;
@@ -10,8 +10,9 @@ use aq_providers::agy::{AgyLoginFailure, AgyReader, AgyTarget};
 use aq_providers::capabilities::Cli;
 use aq_providers::codex::{CodexIdentity, CodexReader, LoginError};
 use aq_providers::{Cancel, ReadError};
+use aq_store::hooks::{Hooks, NoHooks};
 use aq_store::store::{AccountRow, NewAccount};
-use aq_store::{DataRoot, Store};
+use aq_store::{DataRoot, Store, marks};
 use std::path::{Path, PathBuf};
 
 /// Why Register or Add did not create a card. Every reason is shown to the user.
@@ -51,13 +52,20 @@ pub enum FlowError {
     WrongAccount {
         label: String,
     },
+    /// Re-login: the card's folder holds another account's login (§5.4, D75).
+    FolderOfAnother {
+        label: String,
+    },
     /// The installed `agy` is not isolation-verified: no Add or Re-login (§3.2, A2).
     NotIsolated(String),
+    /// A deletion was refused or failed; the account is still there (§5.10).
+    NotDeleted(String),
 }
 
 impl FlowError {
     pub fn text(&self) -> String {
         match self {
+            FlowError::NotDeleted(why) => why.clone(),
             FlowError::NotAFolder => "Not a folder. Links and junctions are not accepted.".into(),
             FlowError::NoLogin => "No login found in this folder.".into(),
             FlowError::IdentityUnverified => {
@@ -109,6 +117,11 @@ impl FlowError {
             FlowError::WrongAccount { label } => format!(
                 "You signed in to another account than {label}. Nothing was changed; sign in to \
                  the same account to renew its login."
+            ),
+            FlowError::FolderOfAnother { label } => format!(
+                "The login folder of {label} holds another account, so its login cannot be \
+                 renewed. Remove {label} from the list (the folder stays) and add the account \
+                 again."
             ),
             FlowError::NotIsolated(v) => format!(
                 "agy {v} is not yet verified to keep logins apart, so Add and Re-login are off."
@@ -244,31 +257,24 @@ pub async fn verify(
     }
 }
 
-/// The smallest free number for a label, and an id whose folder does not exist either (an
-/// interrupted Add may have left one behind; it is never reused).
+/// A new id with 16 random hex digits, and its label (SPEC §5.10 *New ids*).
 fn next_name(
     store: &Store,
     provider: Provider,
     external: bool,
 ) -> aq_store::Result<(String, String)> {
-    let accounts = store.accounts()?;
     let (id_prefix, label_prefix) = match (provider, external) {
         (Provider::Codex, false) => ("codex-acc", "acc"),
         (Provider::Codex, true) => ("codex-ext", "Ext "),
         (Provider::Antigravity, false) => ("agy-ag", "AG "),
         (Provider::Antigravity, true) => ("agy-ext", "Ext "),
     };
-    for n in 1u32.. {
-        let id = format!("{id_prefix}{n}");
-        let dir_free = store
-            .root()
-            .managed_generation_dir(crate::model::provider_name(provider), &id, 1)
-            .is_ok_and(|d| d.parent().is_some_and(|p| !p.exists()));
-        if !accounts.iter().any(|a| a.id == id) && dir_free {
-            return Ok((id, format!("{label_prefix}{n}")));
-        }
-    }
-    unreachable!("the number of accounts is finite")
+    store.new_id(
+        crate::model::provider_name(provider),
+        id_prefix,
+        label_prefix,
+        &aq_store::store::os_random,
+    )
 }
 
 /// The card that already has this identity, if any.
@@ -396,57 +402,124 @@ pub struct Pending {
 }
 
 impl Pending {
+    /// Creates `<id>\` with a call that fails if the name exists (another id is then drawn),
+    /// the `.aq-adding` mark, and `g1`, in this order (D75).
     pub fn create(store: &Store, provider: Provider) -> Result<Pending, FlowError> {
-        let e = |e: aq_store::Error| FlowError::Store(e.to_string());
-        let (id, label) = next_name(store, provider, false).map_err(e)?;
-        let dir = store
-            .root()
-            .managed_generation_dir(crate::model::provider_name(provider), &id, 1)
-            .map_err(|p| FlowError::Store(p.to_string()))?;
-        // User-only access (SPEC §6.8, D23): the CLI writes its credentials here.
-        aq_store::acl::create_private_dir(&store.root().profiles_dir(), &dir)
-            .map_err(|e| FlowError::Store(e.to_string()))?;
-        Ok(Pending {
-            provider,
-            id,
-            label,
-            dir,
-        })
+        Self::create_with(store, provider, &NoHooks)
     }
 
-    /// Writes the catalog entry, or deletes `g1` when the identity is already known.
+    /// As [`Pending::create`], with the points where a test can stop it as a crash would.
+    pub fn create_with(
+        store: &Store,
+        provider: Provider,
+        hooks: &dyn Hooks,
+    ) -> Result<Pending, FlowError> {
+        let e = |e: aq_store::Error| FlowError::Store(e.to_string());
+        let (name, root) = (crate::model::provider_name(provider), store.root());
+        for _ in 0..10 {
+            let (id, label) = next_name(store, provider, false).map_err(e)?;
+            let own = root
+                .managed_account_dir(name, &id)
+                .map_err(|p| FlowError::Store(p.to_string()))?;
+            // User-only access (SPEC §6.8, D23): the CLI writes its credentials here.
+            match aq_store::acl::create_private_dir_new(&root.profiles_dir(), &own) {
+                Ok(()) => {}
+                Err(aq_store::Error::Io(x)) if x.kind() == std::io::ErrorKind::AlreadyExists => {
+                    continue;
+                }
+                Err(x) => return Err(e(x)),
+            }
+            let p = Pending {
+                provider,
+                id,
+                label,
+                dir: own.join("g1"),
+            };
+            let made = hooks
+                .at("add:folder")
+                .and_then(|()| marks::write_adding(&own, name, &p.id))
+                .and_then(|()| hooks.at("add:adding"))
+                .and_then(|()| Ok(std::fs::create_dir(&p.dir)?))
+                .and_then(|()| hooks.at("add:g1"));
+            if let Err(x) = made {
+                if matches!(x, aq_store::Error::Injected(_)) {
+                    return Err(e(x)); // a crash cleans nothing up
+                }
+                p.discard(store);
+                return Err(e(x));
+            }
+            return Ok(p);
+        }
+        Err(FlowError::Store("no free login folder was found".into()))
+    }
+
+    /// Marks the folder with its owner, ends the Add mark, and writes the catalog row, in this
+    /// order (D75): a folder whose row was ever committed always says whose login it holds.
+    /// Deletes the folder when the identity is already known or a step fails.
     pub fn commit(&self, store: &Store, v: &Verified, now: i64) -> Result<(), FlowError> {
+        self.commit_with(store, v, now, &NoHooks)
+    }
+
+    /// As [`Pending::commit`], with the points where a test can stop it as a crash would.
+    pub fn commit_with(
+        &self,
+        store: &Store,
+        v: &Verified,
+        now: i64,
+        hooks: &dyn Hooks,
+    ) -> Result<(), FlowError> {
+        let mut crashed = false;
+        let provider = crate::model::provider_name(self.provider);
+        let mark = || -> aq_store::Result<()> {
+            let own = store.root().managed_account_dir(provider, &self.id)?;
+            marks::write_owner(
+                &own,
+                &marks::Owner {
+                    provider: provider.into(),
+                    id: self.id.clone(),
+                    h: marks::identity_hash(provider, &v.identity),
+                },
+            )?;
+            hooks.at("add:owner")?;
+            std::fs::remove_file(own.join(marks::ADDING))?;
+            hooks.at("add:unmarked")
+        };
         let r = known(store, v).and_then(|()| {
-            store
-                .add_account(
-                    &NewAccount {
-                        id: self.id.clone(),
-                        provider: crate::model::provider_name(self.provider).into(),
-                        stable_identity: v.identity.clone(),
-                        label: self.label.clone(),
-                        external_path: None,
-                        groups: v.groups.clone(),
-                    },
-                    now,
-                )
-                .map_err(|e| FlowError::Store(e.to_string()))
+            mark()
+                .and_then(|()| {
+                    store.add_account(
+                        &NewAccount {
+                            id: self.id.clone(),
+                            provider: provider.into(),
+                            stable_identity: v.identity.clone(),
+                            label: self.label.clone(),
+                            external_path: None,
+                            groups: v.groups.clone(),
+                        },
+                        now,
+                    )
+                })
+                .map_err(|e| {
+                    crashed = matches!(e, aq_store::Error::Injected(_));
+                    FlowError::Store(e.to_string())
+                })
         });
-        if r.is_err() {
+        if r.is_err() && !crashed {
             self.discard(store);
         }
         r
     }
 
-    /// Deletes this Add's own `g1`. Only a path that still validates as a managed folder of an
-    /// id that is not in the catalog can be deleted.
+    /// Deletes this Add's own folder. Only a path that still validates as the managed folder of
+    /// an id that is certainly not in the catalog can be deleted: if the catalog cannot say, the
+    /// row may have been committed, and the folder is kept.
     pub fn discard(&self, store: &Store) {
-        let root = store.root();
-        if root.check_under_root(&self.dir).is_err() || store.account(&self.id).is_ok() {
+        let provider = crate::model::provider_name(self.provider);
+        let Ok(own) = store.root().managed_account_dir(provider, &self.id) else {
             return;
-        }
-        let _ = std::fs::remove_dir_all(&self.dir);
-        if let Some(parent) = self.dir.parent() {
-            let _ = std::fs::remove_dir(parent); // only when empty
+        };
+        if matches!(store.account(&self.id), Err(aq_store::Error::UnknownId(_))) {
+            let _ = aq_store::store::remove_added(&own);
         }
     }
 }

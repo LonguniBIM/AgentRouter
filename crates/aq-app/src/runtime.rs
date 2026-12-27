@@ -114,6 +114,8 @@ pub struct Runtime {
     pub versions: HashMap<Provider, String>,
     cycle: Option<Cycle>,
     cycles: u64,
+    /// Accounts whose last successful look at the folder found another account (§5.4).
+    foreign: BTreeSet<String>,
     /// The GUI coordinator writes the routing target (§4.3); a headless producer does not.
     pub routing: bool,
 }
@@ -177,6 +179,7 @@ impl Runtime {
             versions,
             cycle: None,
             cycles: 0,
+            foreign: BTreeSet::new(),
             routing: false,
         };
         let interval = rt.interval();
@@ -370,6 +373,48 @@ impl Runtime {
         Ok(())
     }
 
+    /// §5.10 step 1: no new read of the account is scheduled, and the result of one in flight is
+    /// dropped. [`Runtime::release`] ends it.
+    pub fn hold(&mut self, id: &str) {
+        self.coord.hide(id);
+    }
+
+    pub fn reading(&self, id: &str) -> bool {
+        self.coord.in_flight(id).is_some()
+    }
+
+    /// The account was not deleted: it is read again.
+    pub fn release(&mut self, id: &str) -> Result<()> {
+        self.reload()?;
+        if self.store.account(id).is_ok_and(|a| !a.hidden) {
+            self.coord.unhide(id);
+            let reqs = self.coord.request_refresh(&[id], self.now());
+            self.start(reqs);
+        }
+        Ok(())
+    }
+
+    /// §5.10 step 5: the account leaves the scheduler and every view, the routing is decided
+    /// again if the target was this account, and the normal refresh starts.
+    pub fn account_deleted(&mut self, id: &str) -> Result<()> {
+        self.coord.remove_unit(id);
+        self.coord
+            .set_revision(self.store.gates()?.catalog_revision);
+        self.foreign.remove(id);
+        self.prev_idle.retain(|k, _| k.0 != id);
+        self.notes.retain(|n| n.key.0 != id);
+        self.wake_forget(id);
+        self.cache.forget(id);
+        self.reload()?;
+        // D71: a target on another account stays. It is stale until the reads publish, and a
+        // decision before them would clear it.
+        if self.store.shim_target()?.is_none() {
+            self.route(self.now())?;
+        }
+        self.refresh_all(None);
+        Ok(())
+    }
+
     pub fn set_settings(&mut self, s: Settings) {
         self.settings = s;
         self.recadence();
@@ -452,6 +497,39 @@ impl Runtime {
             }
             .to_string()
         })
+    }
+
+    /// Whether the account's login folder holds another account, by its last read (§5.4). A later
+    /// read that fails for another reason does not change the answer.
+    pub fn foreign(&self, id: &str) -> bool {
+        self.foreign.contains(id)
+            || attempt_of(&self.model, id) == Some(AttemptStatus::IdentityChanged)
+    }
+
+    /// What a finished read of an account says about its login folder (§5.4): whose login it is,
+    /// and for a folder of an older build the owner mark.
+    fn note_owner(&mut self, f: &Finished, generation: u32) {
+        let read = match &f.result {
+            Err(ReadError::IdentityChanged) => {
+                self.foreign.insert(f.unit.clone());
+                return;
+            }
+            Err(ReadError::Auth(_)) => {
+                self.foreign.remove(&f.unit); // no login at all: Re-login makes a new one
+                return;
+            }
+            Err(_) => return,
+            Ok((Observation::Codex(o), _)) => o.account.identity.stable().map(|s| s.key()),
+            Ok((Observation::Agy(o), _)) => Some(o.key()),
+        };
+        let Ok(a) = self.store.account(&f.unit) else {
+            return; // a default login
+        };
+        if read.as_ref() == Some(&a.stable_identity) {
+            self.foreign.remove(&f.unit);
+            // A failure is tried again after the next read.
+            let _ = self.store.mark_after_read(&f.unit, generation);
+        }
     }
 
     /// The folder of a catalog profile, validated at every use (§6.4).
@@ -654,6 +732,7 @@ impl Runtime {
                     c.started.elapsed().as_millis();
                 c.failed += usize::from(f.result.is_err());
             }
+            self.note_owner(&f, generation);
             self.publish(&f, generation, now)?;
             self.reload()?;
             self.route(now)?;

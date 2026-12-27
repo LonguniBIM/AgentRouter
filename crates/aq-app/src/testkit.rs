@@ -172,6 +172,7 @@ impl Lab {
         std::fs::copy(fakes().join("fake-codex.exe"), &codex).unwrap();
         std::fs::copy(fakes().join("fake-agy.exe"), &agy).unwrap();
         let cfg = Config {
+            exe_dir: None,
             root: DataRoot::new(dir.join("AI-Quota")).unwrap(),
             codex: Some(codex),
             desktop_codex: None,
@@ -723,6 +724,15 @@ pub fn starts(dir: &Path, name: &str) -> usize {
         .iter()
         .filter(|l| l["event"] == "start")
         .count()
+}
+
+/// The id of the account with this label; empty if there is none. New ids have a random part.
+pub fn id_of(m: &crate::model::Model, label: &str) -> String {
+    m.units
+        .iter()
+        .find(|u| u.account.as_ref().is_some_and(|a| a.label == label))
+        .map(|u| u.unit.clone())
+        .unwrap_or_default()
 }
 
 /// Polls until `f` holds; panics with `what` after `secs`.

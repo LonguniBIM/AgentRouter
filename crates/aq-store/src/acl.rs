@@ -175,9 +175,29 @@ pub fn access_of(path: &Path) -> Result<Access> {
 /// Creates `dir` (a managed profile folder under `profiles_root`) with user-only access:
 /// `profiles_root` is created and protected first, so `dir` inherits only the user's entry.
 pub fn create_private_dir(profiles_root: &Path, dir: &Path) -> Result<()> {
+    private_parent(profiles_root, dir)?;
+    std::fs::create_dir_all(dir)?;
+    check_private(dir)
+}
+
+/// As [`create_private_dir`], but `dir` itself must not exist: the call that creates it fails
+/// with `AlreadyExists` otherwise, whatever has that name (SPEC §5.4, §5.10 *New ids*).
+pub fn create_private_dir_new(profiles_root: &Path, dir: &Path) -> Result<()> {
+    private_parent(profiles_root, dir)?;
+    std::fs::create_dir(dir)?;
+    check_private(dir)
+}
+
+fn private_parent(profiles_root: &Path, dir: &Path) -> Result<()> {
     std::fs::create_dir_all(profiles_root)?;
     protect_user_only(profiles_root)?;
-    std::fs::create_dir_all(dir)?;
+    if let Some(p) = dir.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    Ok(())
+}
+
+fn check_private(dir: &Path) -> Result<()> {
     let a = access_of(dir)?;
     if !a.user_only {
         // `dir` existed with entries of its own: protect it too.

@@ -513,6 +513,39 @@ fn t50b_pick_from_another_process() {
     aq(&lab, &["pick", "codex"]).error(4);
 }
 
+/// **A11** (§6.7): a schema 1.0 state, whose update was never activated, is not used: `read`
+/// shows it, everything that decides or writes exits 7, and nothing changes.
+#[test]
+fn t62_a_1_0_state_is_not_used() {
+    let lab = Lab::new();
+    {
+        let (_w, store) = lab.writer();
+        managed(&lab, &store, 1);
+        store
+            .conn()
+            .execute("UPDATE meta SET min_writer_minor = 0", [])
+            .unwrap();
+        store
+            .conn()
+            .pragma_update(None, "user_version", 100)
+            .unwrap();
+        store
+            .conn()
+            .pragma_update(None, "journal_mode", "DELETE")
+            .unwrap();
+    }
+    let before = std::fs::read(lab.cfg.root.state_db()).unwrap();
+    assert_eq!(
+        aq(&lab, &["read"]).json()["recoveryState"],
+        "activation_pending"
+    );
+    let v = aq(&lab, &["read", "--refresh"]).error(7);
+    assert!(v.contains("aq activate"), "{v}");
+    aq(&lab, &["pick", "codex"]).error(7);
+    aq(&lab, &["plan"]).error(7);
+    assert_eq!(std::fs::read(lab.cfg.root.state_db()).unwrap(), before);
+}
+
 #[test]
 fn activate_exit_codes_0_8_9() {
     let lab = Lab::new();

@@ -390,14 +390,14 @@ fn t43_newer_minor_with_higher_min_writer_minor_read_only() {
     let r = root();
     drop(writer(&r.root));
     let c = rusqlite::Connection::open(r.root.state_db()).unwrap();
-    // 1.1, additive, min_writer_minor unchanged: this 1.0 build still writes.
-    c.pragma_update(None, "user_version", 101).unwrap();
+    // 1.2, additive, min_writer_minor unchanged: this 1.1 build still writes.
+    c.pragma_update(None, "user_version", 102).unwrap();
     match reopen(&r) {
         OpenOutcome::Opened(s) => assert_eq!(s.access(), &Access::ReadWrite),
         o => panic!("{o:?}"),
     }
-    // 1.2 adds an action invariant and raises min_writer_minor: read-only.
-    c.pragma_update(None, "user_version", 102).unwrap();
+    // 1.3 adds an action invariant and raises min_writer_minor: read-only.
+    c.pragma_update(None, "user_version", 103).unwrap();
     c.execute("UPDATE meta SET min_writer_minor = 2", [])
         .unwrap();
     drop(c);
@@ -495,7 +495,7 @@ fn t43_backup_while_gui_runs_opens_and_passes_integrity_check() {
             p.file_name()
                 .unwrap()
                 .to_string_lossy()
-                .starts_with("state-100-")
+                .starts_with("state-101-")
         );
     }
 }

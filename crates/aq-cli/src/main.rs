@@ -9,6 +9,7 @@ use aq_app::model::{LearnCache, Model, parse_provider};
 use aq_app::runtime::{Runtime, now_epoch};
 use aq_core::contract::{ACTIVATE_BLOCKED, ExitCode, stderr_bytes, stdout_bytes};
 use aq_core::model::Provider;
+use aq_store::hooks::NoHooks;
 use aq_store::journal::{Journal, JournalKind};
 use aq_store::lock::WriterLock;
 use aq_store::settings::Settings;
@@ -67,6 +68,13 @@ fn parse(args: &[String], refresh: bool, provider: bool) -> Result<Args, Failure
     Ok(a)
 }
 
+/// §6.7 *A 1.0 state is never used by v0.2.1*.
+const NOT_ACTIVATED: &str = concat!(
+    "the update is not activated; run `aq activate ",
+    env!("CARGO_PKG_VERSION"),
+    "`"
+);
+
 /// What a reader finds.
 struct Reader {
     /// `None`: a clean install without a database.
@@ -81,7 +89,7 @@ impl Reader {
         let mut state = "ok".to_string();
         match Journal::read(&cfg.root) {
             Ok(Some(j)) if !j.is_done() => {
-                state = match j.kind {
+                state = match j.kind.what {
                     JournalKind::Recovery => "recovery_required",
                     JournalKind::Activation => "activation_pending",
                 }
@@ -111,6 +119,9 @@ impl Reader {
             Access::ReadOnly(ReadOnlyReason::OtherMajor { .. })
         ) {
             state = "schema_unsupported".into();
+        } else if state == "ok" && store.found_schema() < BUILD_SCHEMA {
+            // §6.7: the update was not activated; this build does not use such a state.
+            state = "activation_pending".into();
         }
         let loaded = Model::load(
             &store,
@@ -143,7 +154,12 @@ impl Reader {
         match self.state.as_str() {
             "ok" => Ok(()),
             "schema_unsupported" => Err(unavailable("written by another version")),
-            "activation_pending" => Err(unavailable("activation not finished")),
+            "activation_pending" => Err(unavailable(
+                match self.store.as_ref().map(Store::found_schema) {
+                    Some(v) if v < BUILD_SCHEMA => NOT_ACTIVATED,
+                    _ => "activation not finished",
+                },
+            )),
             _ => Err(unavailable("recovery required")),
         }
     }
@@ -186,13 +202,20 @@ fn refresh(cfg: &Arc<Config>, provider: Option<Provider>) -> Result<(), Failure>
     };
     let store = match Store::open_writer(&cfg.root, &writer, BUILD_SCHEMA, now_epoch()) {
         Ok(OpenOutcome::Opened(s)) if s.is_writable() => s,
-        Ok(OpenOutcome::Opened(_)) => return Err(unavailable("written by another version")),
+        Ok(OpenOutcome::Opened(s)) => {
+            return Err(match s.access() {
+                Access::ReadOnly(ReadOnlyReason::NotActivated { .. }) => unavailable(NOT_ACTIVATED),
+                _ => unavailable("written by another version"),
+            });
+        }
         Ok(OpenOutcome::RecoveryRequired(_)) => return Err(unavailable("recovery required")),
         Ok(OpenOutcome::JournalPending(_)) => return Err(unavailable("activation not finished")),
         Err(e) => return Err(internal(e)),
     };
     let rt =
         tokio::runtime::Runtime::new().map_err(|e| Failure(ExitCode::Internal, e.to_string()))?;
+    // §5.10: only the first row of the reconciliation. `aq` deletes no login folder (D74).
+    store.put_back_interrupted(&NoHooks).map_err(internal)?;
     let mut run = Runtime::new(cfg.clone(), store, settings(cfg)).map_err(internal)?;
     rt.block_on(run.refresh_once(provider)).map_err(internal)?;
     rt.block_on(run.shutdown());
@@ -299,7 +322,16 @@ fn activate(cfg: &Config, args: &[String]) -> i32 {
         }
         Ok(Outcome::Blocked(why)) => {
             println!("Blocked: {why}");
-            println!("Open AI Quota to resolve it, then resume.");
+            // A resumed activation goes on towards the version of its journal.
+            let to = Journal::read(&cfg.root)
+                .ok()
+                .flatten()
+                .and_then(|j| j.to)
+                .unwrap_or_else(|| to.clone());
+            println!(
+                "Open {} to resolve it, then resume.",
+                aq_store::activation::window_of(&cfg.root, &to).display()
+            );
             ACTIVATE_BLOCKED
         }
         Err(e) => {

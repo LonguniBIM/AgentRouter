@@ -35,7 +35,7 @@ struct Request {
     root: String,
     owner: i64,
     now: i64,
-    /// `leave`: `try_again` or `start_over`.
+    /// `leave`: `try_again`, `start_over`, `rebuild` or `without_lost`.
     leave: Option<String>,
     publication_wait_ms: Option<u64>,
     writer_wait_ms: Option<u64>,
@@ -116,6 +116,7 @@ fn err_doc(e: &Error) -> Value {
         e if e.is_storage_full() => "storage_full",
         Error::Journal(_) => "journal",
         Error::ReadOnly(_) => "read_only",
+        Error::Refused(_) => "refused",
         _ => "other",
     };
     json!({ "err": kind, "msg": e.to_string() })
@@ -142,6 +143,8 @@ fn main() {
                     let how = match how {
                         "try_again" => Leave::TryAgain,
                         "start_over" => Leave::StartOver,
+                        "rebuild" => Leave::Rebuild,
+                        "without_lost" => Leave::WithoutLost,
                         other => panic!("leave {other}"),
                     };
                     recovery::leave_blocked(&root, req.owner, req.now, None, &env, how)

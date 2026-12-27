@@ -163,6 +163,15 @@ impl DataRoot {
         Ok(p)
     }
 
+    /// `profiles\<provider>\<id>\` (§6.4), validated like a generation folder.
+    pub fn managed_account_dir(&self, provider: &str, id: &str) -> Result<PathBuf, PathError> {
+        validate_id(id)?;
+        let pdir = provider_dir(provider).ok_or(PathError::InvalidId(provider.to_string()))?;
+        let p = self.profiles_dir().join(pdir).join(id);
+        self.check_under_root(&p)?;
+        Ok(p)
+    }
+
     /// A path that must stay under the data root: lexically (no `..`, no prefix or root
     /// component after the join) and physically (no reparse point between the root and the
     /// path, and the canonical form starts with the canonical root).

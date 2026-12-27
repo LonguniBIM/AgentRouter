@@ -382,7 +382,7 @@ fn t46_i_publication_waits_for_a_running_launch() {
         std::thread::sleep(Duration::from_millis(300));
     });
     let ev = events.clone();
-    let (plan, ()) = aq_shim::launch::decide_and_spawn(&lab.ctx(), now(), &hooks, |_| {
+    let (plan, (), _lease) = aq_shim::launch::decide_and_spawn(&lab.ctx(), now(), &hooks, |_| {
         ev.lock().unwrap().push("spawned");
     })
     .unwrap();

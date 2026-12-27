@@ -5,12 +5,15 @@
 //!   loss. Nothing is recreated; the caller runs §6.7 Recovery.
 //! - A different major, or `min_writer_minor` above this build's minor: read-only.
 
+use crate::guard::{self, Deleted, LIVE};
 use crate::journal::Journal;
 use crate::lock::WriterLock;
+use crate::marks::{self, Owner};
 use crate::paths::DataRoot;
 use crate::schema::{self, SchemaVersion};
 use crate::{Error, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +22,9 @@ pub enum ReadOnlyReason {
     OtherMajor { found: SchemaVersion },
     /// `meta.min_writer_minor` is above this build's minor (§6.7).
     WriterMinor { min_writer_minor: u32 },
+    /// The state is still at an older schema of this major: the update was not activated (§6.7
+    /// *A 1.0 state is never used by v0.2.1*). Only activation steps 1–8 may write to it.
+    NotActivated { found: SchemaVersion },
     /// Opened by a reader (CLI, shim) or without the writer lock.
     NotWriter,
 }
@@ -46,7 +52,7 @@ pub enum OpenOutcome {
     RecoveryRequired(RecoveryTrigger),
     /// `activation.json` is present and not `done` (§6.7 restart safety): the caller either
     /// owns and resumes it, or stays read-only.
-    JournalPending(Journal),
+    JournalPending(Box<Journal>),
 }
 
 pub struct Store {
@@ -91,9 +97,9 @@ impl Store {
         if let Some(j) = Journal::read(root)?
             && !j.is_done()
         {
-            return Ok(OpenOutcome::JournalPending(j));
+            return Ok(OpenOutcome::JournalPending(Box::new(j)));
         }
-        Self::open_writer_ignoring_journal(root, writer, build, now)
+        Self::open_checked(root, writer, build, now, false)
     }
 
     /// Open as the writer without the journal check. Used by the owner of a journal
@@ -103,6 +109,17 @@ impl Store {
         writer: &WriterLock,
         build: SchemaVersion,
         now: i64,
+    ) -> Result<OpenOutcome> {
+        Self::open_checked(root, writer, build, now, true)
+    }
+
+    /// `migrating`: the caller owns the journal, so it may write to a state below `build`.
+    fn open_checked(
+        root: &DataRoot,
+        writer: &WriterLock,
+        build: SchemaVersion,
+        now: i64,
+        migrating: bool,
     ) -> Result<OpenOutcome> {
         // D42: the app, not the shim, creates the admission lock file.
         crate::lock::AdmissionLock::ensure_file(root)?;
@@ -174,6 +191,10 @@ impl Store {
                 ReadOnlyReason::WriterMinor { min_writer_minor },
             );
         }
+        if found < build && !migrating {
+            drop(conn);
+            return Self::reopen_read_only(root, found, ReadOnlyReason::NotActivated { found });
+        }
         conn.pragma_update(None, "journal_mode", "WAL")?;
         Ok(OpenOutcome::Opened(Store {
             conn,
@@ -224,7 +245,7 @@ impl Store {
         // them). The values are stale either way (T30a).
         let recovering = matches!(
             crate::journal::Journal::read(root),
-            Ok(Some(j)) if j.kind == crate::journal::JournalKind::Recovery && !j.is_done()
+            Ok(Some(j)) if j.is_recovery() && !j.is_done()
         );
         let conn = if recovering {
             Connection::open_with_flags(
@@ -329,10 +350,16 @@ impl Store {
     // --- catalog ---------------------------------------------------------------------
 
     /// Add a catalog account. A managed account gets generation `g1`, promoted. Every unit
-    /// gets its `wake_gate` row, `open` (§5.6 W3). Increments `catalog.revision`.
+    /// gets its `wake_gate` row: the one its key already has, else a new one (§5.10 *Creating a
+    /// wake gate*). Increments `catalog.revision`.
     pub fn add_account(&self, a: &NewAccount, now: i64) -> Result<()> {
         self.require_writer()?;
         crate::paths::validate_id(&a.id)?;
+        if guard::is_deleted(&a.stable_identity) {
+            return Err(Error::Invalid(
+                "an identity cannot start with `deleted:`".into(),
+            ));
+        }
         if let Some(p) = &a.external_path {
             self.root.validate_external_dir(std::path::Path::new(p))?;
         }
@@ -361,10 +388,7 @@ impl Store {
             )?;
         }
         for g in &a.groups {
-            tx.execute(
-                "INSERT INTO wake_gate (unit, grp, state, updated_at) VALUES (?1, ?2, 'open', ?3)",
-                params![a.id, g, now],
-            )?;
+            guard::create_gate(&tx, &a.id, g, now)?;
         }
         tx.execute(
             "UPDATE catalog SET revision = revision + 1 WHERE id = 1",
@@ -372,6 +396,69 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Step 4 of a deletion (§5.10): the row becomes a deleted one, with the stage number `n` if a
+    /// login folder was staged, and everything about the account goes except its action rows and
+    /// its wake gates, which guard later requests. One transaction, in which `shown` is compared
+    /// with the live row and the actions of the account are checked once more.
+    pub fn mark_deleted(&self, shown: &AccountRow, n: Option<&str>, now: i64) -> Result<()> {
+        self.mark_deleted_with(shown, n, now, &crate::hooks::NoHooks)
+    }
+
+    pub(crate) fn mark_deleted_with(
+        &self,
+        shown: &AccountRow,
+        n: Option<&str>,
+        now: i64,
+        hooks: &dyn crate::hooks::Hooks,
+    ) -> Result<()> {
+        self.require_writer()?;
+        hooks.at("delete:begin")?;
+        let tx = self.conn.unchecked_transaction()?;
+        let a = self.account(&shown.id)?;
+        if !a.same_login(shown) {
+            return Err(Error::Invalid(format!("{} has changed", shown.id)));
+        }
+        if self.has_open_action(&a.id)? {
+            return Err(Error::GateClosed(format!("{}: a request is open", a.id)));
+        }
+        let gone = Deleted {
+            id: a.id.clone(),
+            h: guard::row_hash(&a.provider, &a.stable_identity),
+            n: n.map(str::to_string),
+        };
+        tx.execute(
+            "UPDATE account SET stable_identity = ?2, hidden = 1, nickname = NULL,
+               external_path = iif(kind = 'external', '', NULL), updated_at = ?3 WHERE id = ?1",
+            params![a.id, gone.text(), now],
+        )?;
+        hooks.at("delete:tx")?;
+        for (table, column) in [
+            ("generation", "account_id"),
+            ("optin", "unit"),
+            ("unit_state", "unit"),
+            ("sample", "unit"),
+            ("shim_target", "account_ref"),
+        ] {
+            tx.execute(&format!("DELETE FROM {table} WHERE {column} = ?1"), [&a.id])?;
+        }
+        tx.execute(
+            "UPDATE catalog SET revision = revision + 1 WHERE id = 1",
+            [],
+        )?;
+        tx.commit()?;
+        hooks.at("delete:committed")
+    }
+
+    /// Whether an action of this account is `claimed`, `dispatched` or `quarantined` (D72).
+    pub fn has_open_action(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM action WHERE unit = ?1
+               AND state IN ('claimed','dispatched','quarantined'))",
+            [id],
+            |r| r.get(0),
+        )?)
     }
 
     /// Point a registered (external) account at another folder: Register of a login whose
@@ -385,8 +472,10 @@ impl Store {
             .validate_external_dir(std::path::Path::new(path))?;
         let tx = self.conn.unchecked_transaction()?;
         let n = tx.execute(
-            "UPDATE account SET external_path = ?2, updated_at = ?3
-             WHERE id = ?1 AND kind = 'external'",
+            &format!(
+                "UPDATE account SET external_path = ?2, updated_at = ?3
+                 WHERE id = ?1 AND kind = 'external' AND {LIVE}"
+            ),
             params![id, path, now],
         )?;
         if n != 1 {
@@ -400,13 +489,12 @@ impl Store {
         Ok(())
     }
 
+    /// A live account. A deleted id is unknown here and in every change by id (§5.10).
     pub fn account(&self, id: &str) -> Result<AccountRow> {
         crate::paths::validate_id(id)?;
         self.conn
             .query_row(
-                "SELECT id, provider, kind, stable_identity, label, external_path,
-                        active_generation, hidden, nickname, updated_at
-                 FROM account WHERE id = ?1",
+                &format!("SELECT {ACCOUNT_COLUMNS} FROM account WHERE id = ?1 AND {LIVE}"),
                 [id],
                 AccountRow::from_row,
             )
@@ -414,14 +502,48 @@ impl Store {
             .ok_or_else(|| Error::UnknownId(id.to_string()))
     }
 
+    /// The row of `id`, live or deleted, for a deletion and its reconciliation.
+    pub(crate) fn any_account(&self, id: &str) -> Result<Option<AccountRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {ACCOUNT_COLUMNS} FROM account WHERE id = ?1"),
+                [id],
+                AccountRow::from_row,
+            )
+            .optional()?)
+    }
+
+    /// The live accounts.
     pub fn accounts(&self) -> Result<Vec<AccountRow>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, provider, kind, stable_identity, label, external_path,
-                    active_generation, hidden, nickname, updated_at
-             FROM account ORDER BY id",
-        )?;
+        self.account_rows(LIVE)
+    }
+
+    /// The deleted rows, for the start-up reconciliation (§5.10).
+    pub fn deleted_accounts(&self) -> Result<Vec<AccountRow>> {
+        self.account_rows(&format!("NOT ({LIVE})"))
+    }
+
+    fn account_rows(&self, which: &str) -> Result<Vec<AccountRow>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM account WHERE {which} ORDER BY id"
+        ))?;
         let rows = stmt.query_map([], AccountRow::from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// A late result for a deleted account is not stored. A unit without any row (the default
+    /// logins) is fine.
+    pub(crate) fn require_not_deleted(&self, id: &str) -> Result<()> {
+        let deleted: bool = self.conn.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM account WHERE id = ?1 AND NOT ({LIVE}))"),
+            [id],
+            |r| r.get(0),
+        )?;
+        if deleted {
+            return Err(Error::UnknownId(id.to_string()));
+        }
+        Ok(())
     }
 
     /// Rename (§2 card menu). The text is stored exactly as given: no normalization (V2).
@@ -431,7 +553,7 @@ impl Store {
         self.require_writer()?;
         crate::paths::validate_id(id)?;
         let n = self.conn.execute(
-            "UPDATE account SET nickname = ?2, updated_at = ?3 WHERE id = ?1",
+            &format!("UPDATE account SET nickname = ?2, updated_at = ?3 WHERE id = ?1 AND {LIVE}"),
             params![id, nickname, now],
         )?;
         if n != 1 {
@@ -447,7 +569,7 @@ impl Store {
         self.require_writer()?;
         crate::paths::validate_id(id)?;
         let n = self.conn.execute(
-            "UPDATE account SET hidden = ?2, updated_at = ?3 WHERE id = ?1",
+            &format!("UPDATE account SET hidden = ?2, updated_at = ?3 WHERE id = ?1 AND {LIVE}"),
             params![id, hidden as i64, now],
         )?;
         if n != 1 {
@@ -524,11 +646,7 @@ impl Store {
             params![id, grp, on as i64, now],
         )?;
         if on {
-            tx.execute(
-                "INSERT OR IGNORE INTO wake_gate (unit, grp, state, updated_at)
-                 VALUES (?1, ?2, 'open', ?3)",
-                params![id, grp, now],
-            )?;
+            guard::create_gate(&tx, id, grp, now)?;
             tx.execute(
                 "UPDATE catalog SET automation_suspended = 0 WHERE id = 1",
                 [],
@@ -572,19 +690,28 @@ impl Store {
 
     /// Re-login step 1 (§5.4): records `g<N+1>` of a managed account, **unpromoted**, before its
     /// folder exists, so an interrupted re-login is always found at the next start. N is the
-    /// highest generation ever recorded for the account. No catalog change: the revision stays.
+    /// highest generation recorded for the account or existing in its folder (D75): after an
+    /// older backup was restored, a folder can hold a login that was promoted later. No catalog
+    /// change: the revision stays.
     pub fn begin_generation(&self, id: &str, now: i64) -> Result<u32> {
         self.require_writer()?;
         let a = self.account(id)?;
         if a.kind != "managed" {
             return Err(Error::Invalid(format!("{id} is not a managed account")));
         }
+        let dir = self.root.managed_account_dir(&a.provider, id)?;
+        let on_disk = marks::generations_on_disk(&dir)?;
         let tx = self.conn.unchecked_transaction()?;
-        let n: u32 = tx.query_row(
-            "SELECT IFNULL(MAX(n), 0) + 1 FROM generation WHERE account_id = ?1",
+        let recorded: u32 = tx.query_row(
+            "SELECT IFNULL(MAX(n), 0) FROM generation WHERE account_id = ?1",
             [id],
             |r| r.get(0),
         )?;
+        let n = on_disk
+            .into_iter()
+            .fold(recorded, u32::max)
+            .checked_add(1)
+            .ok_or_else(|| Error::Invalid(format!("{id}: no free generation number")))?;
         tx.execute(
             "INSERT INTO generation (account_id, n, promoted_at, created_at, updated_at)
              VALUES (?1, ?2, NULL, ?3, ?3)",
@@ -610,8 +737,10 @@ impl Store {
             return Err(Error::NoRowChanged(format!("unpromoted g{n} of {id}")));
         }
         let changed = tx.execute(
-            "UPDATE account SET active_generation = ?2, updated_at = ?3
-             WHERE id = ?1 AND kind = 'managed'",
+            &format!(
+                "UPDATE account SET active_generation = ?2, updated_at = ?3
+                 WHERE id = ?1 AND kind = 'managed' AND {LIVE}"
+            ),
             params![id, n, now],
         )?;
         if changed != 1 {
@@ -665,6 +794,17 @@ impl Store {
         Ok(())
     }
 
+    /// Forgets an **unpromoted** generation whose folder this process did not create: only the
+    /// row goes, no folder is touched (D75).
+    pub fn forget_generation(&self, id: &str, n: u32) -> Result<()> {
+        self.require_writer()?;
+        self.conn.execute(
+            "DELETE FROM generation WHERE account_id = ?1 AND n = ?2 AND promoted_at IS NULL",
+            params![id, n],
+        )?;
+        Ok(())
+    }
+
     /// Start-up cleanup (§5.4): while holding the writer lock, delete every generation recorded
     /// with `promotedAt = null`. Login children run in the writer's kill-on-close Job Object and
     /// only the writer runs them, so none of them can still be running. Returns what was deleted;
@@ -688,46 +828,204 @@ impl Store {
         Ok(done)
     }
 
-    /// Start-up cleanup of an interrupted Add (D33, Q42): the catalog row of a new account is
+    /// Start-up cleanup of an interrupted Add (D33, D75): the catalog row of a new account is
     /// written only once its identity is known, so an Add killed during its login leaves
-    /// `profiles\<provider>\<id>\` with no record. While holding the writer lock (no Add can
-    /// run), delete every folder directly under `profiles\codex\` and `profiles\agy\` whose
-    /// name is a valid id that is not in the catalog, hidden accounts included. Anything else is
-    /// left alone: files, names that are not ids, and reparse points (never followed). Returns
-    /// the deleted paths, relative to `profiles\`; one that could not be deleted is tried again
-    /// next time.
-    pub fn cleanup_orphan_profiles(&self) -> Result<Vec<String>> {
+    /// `profiles\<provider>\<id>\` with no row. While holding the writer lock (no Add can run),
+    /// delete such a folder **only** if it has a valid `.aq-adding` that names this provider and
+    /// id, and nothing named `.aq-owner`. Every other folder is kept, since after a recovery it
+    /// can hold a login that is still wanted ([`Store::kept_folders`]). Links are never followed.
+    /// Returns the deleted paths, relative to `profiles\`; one that could not be deleted keeps
+    /// its mark and is tried again next time.
+    pub fn cleanup_interrupted_adds(&self) -> Result<Vec<String>> {
         self.require_writer()?;
-        let known: std::collections::HashSet<String> =
-            self.accounts()?.into_iter().map(|a| a.id).collect();
+        let known = self.all_ids()?;
         let mut done = Vec::new();
-        for pdir in ["codex", "agy"] {
-            let base = self.root.profiles_dir().join(pdir);
-            let entries = match std::fs::read_dir(&base) {
-                Ok(e) => e,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(e.into()),
+        for e in marks::profile_entries(&self.root)? {
+            let provider = match e.provider_dir {
+                "codex" => "codex",
+                _ => "antigravity",
             };
-            for entry in entries.flatten() {
-                let Ok(name) = entry.file_name().into_string() else {
-                    continue;
-                };
-                let path = entry.path();
-                if known.contains(&name)
-                    || crate::paths::validate_id(&name).is_err()
-                    || crate::paths::is_reparse_point(&path)
-                    || !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir())
-                    || self.root.check_under_root(&path).is_err()
-                {
-                    continue;
-                }
-                if crate::fsutil::remove_dir_all_if_exists(&path).is_ok() {
-                    done.push(format!("{pdir}\\{name}"));
-                }
+            if !e.real_dir
+                || crate::paths::validate_id(&e.name).is_err()
+                || known.contains(&e.name)
+                || marks::adding(&e.path) != Some((provider.into(), e.name.clone()))
+                || !marks::is_absent(&e.path.join(marks::OWNER))
+                || self.root.check_under_root(&e.path).is_err()
+            {
+                continue;
+            }
+            if remove_added(&e.path).is_ok() {
+                done.push(format!("{}\\{}", e.provider_dir, e.name));
             }
         }
         Ok(done)
     }
+
+    /// Every folder directly under `profiles\codex\` and `profiles\agy\` that no managed
+    /// account uses (§5.4), and every other entry with the name of a stage of a deletion
+    /// (§5.10): listed in Manage, never deleted by the app.
+    pub fn kept_folders(&self) -> Result<Vec<PathBuf>> {
+        let used: std::collections::HashSet<(Option<&str>, String)> = self
+            .accounts()?
+            .into_iter()
+            .filter(|a| a.kind == "managed")
+            .map(|a| (crate::paths::provider_dir(&a.provider), a.id))
+            .collect();
+        Ok(marks::profile_entries(&self.root)?
+            .into_iter()
+            .filter(|e| {
+                crate::delete::is_stage_name(&e.name)
+                    || (e.real_dir
+                        && !used.contains(&(Some(e.provider_dir), e.name.to_ascii_lowercase())))
+            })
+            .map(|e| e.path)
+            .collect())
+    }
+
+    /// Every id the catalog uses, whatever the state of its row, with the ids inside the
+    /// `stable_identity` of deleted rows.
+    fn all_ids(&self) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, stable_identity FROM account")?;
+        let v: Vec<(String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(v.into_iter()
+            .flat_map(|(id, s)| [Some(id), Deleted::parse(&s).map(|d| d.id)])
+            .flatten()
+            .collect())
+    }
+
+    /// A new id and label (§5.10 *New ids*): the old form `<id_prefix><n>` plus 16 hex digits
+    /// from `draw`. `n` is the smallest number no row of the provider uses, in its label or its
+    /// id. A candidate is taken if a row uses it, or if any name under either provider folder
+    /// starts with it, compared without case; it is then drawn again.
+    pub fn new_id(
+        &self,
+        provider: &str,
+        id_prefix: &str,
+        label_prefix: &str,
+        draw: &dyn Fn() -> u64,
+    ) -> Result<(String, String)> {
+        let rows: Vec<(String, String, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, provider, label FROM account")?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let n = (1u32..)
+            .find(|n| {
+                let (base, label) = (format!("{id_prefix}{n}"), format!("{label_prefix}{n}"));
+                !rows.iter().any(|(id, p, l)| {
+                    (p == provider && *l == label)
+                        || id
+                            .strip_prefix(&base)
+                            .is_some_and(|r| r.is_empty() || r.starts_with('-'))
+                })
+            })
+            .expect("the number of accounts is finite");
+        let ids = self.all_ids()?;
+        let names: Vec<String> = marks::profile_entries(&self.root)?
+            .into_iter()
+            .map(|e| e.name.to_lowercase())
+            .collect();
+        for _ in 0..NEW_ID_DRAWS {
+            let id = format!("{id_prefix}{n}-{:016x}", draw());
+            if !ids.contains(&id) && !names.iter().any(|x| x.starts_with(&id)) {
+                crate::paths::validate_id(&id)?;
+                return Ok((id, format!("{label_prefix}{n}")));
+            }
+        }
+        Err(Error::Invalid("no free account id was found".into()))
+    }
+
+    /// The owner mark a row's login folder must carry (§5.4).
+    pub fn owner_of(a: &AccountRow) -> Owner {
+        Owner {
+            provider: a.provider.clone(),
+            id: a.id.clone(),
+            h: guard::row_hash(&a.provider, &a.stable_identity),
+        }
+    }
+
+    /// Whether the login folder of a managed account is proven for it (§5.4).
+    pub fn folder_proven(&self, a: &AccountRow) -> bool {
+        a.kind == "managed"
+            && self
+                .root
+                .managed_account_dir(&a.provider, &a.id)
+                .is_ok_and(|d| marks::proven(&self.root, &d, &Self::owner_of(a)))
+    }
+
+    /// Whether a valid owner mark says that the folder of `a` holds another account's login.
+    pub fn folder_of_another(&self, a: &AccountRow) -> bool {
+        a.kind == "managed"
+            && self
+                .root
+                .managed_account_dir(&a.provider, &a.id)
+                .ok()
+                .and_then(|d| marks::owner(&d))
+                .is_some_and(|o| o != Self::owner_of(a))
+    }
+
+    /// After a read of the active generation `n` returned the account's own verified identity
+    /// (§5.4): mark a folder of an older build, but only if it cannot also hold another login.
+    /// That is so when the data root has no `recovery\` folder, or `<id>\` has no other
+    /// generation. Returns whether the folder has a mark now; a failure is tried at the next read.
+    pub fn mark_after_read(&self, id: &str, n: u32) -> Result<bool> {
+        self.require_writer()?;
+        let a = self.account(id)?;
+        if a.kind != "managed" || a.active_generation != Some(n) {
+            return Ok(false);
+        }
+        let dir = self.root.managed_account_dir(&a.provider, id)?;
+        if !marks::is_absent(&dir.join(marks::OWNER)) {
+            return Ok(true); // never changed
+        }
+        let alone = || Ok::<_, Error>(marks::generations_on_disk(&dir)? == [n]);
+        if !marks::is_absent(&self.root.recovery_root()) && !alone()? {
+            return Ok(false);
+        }
+        marks::write_owner(&dir, &Self::owner_of(&a))?;
+        Ok(true)
+    }
+}
+
+const ACCOUNT_COLUMNS: &str = "id, provider, kind, stable_identity, label, external_path,
+    active_generation, hidden, nickname, updated_at";
+
+/// More draws than any real run needs; a generator that only repeats itself ends in an error.
+const NEW_ID_DRAWS: u32 = 1000;
+
+/// 8 bytes from the operating system's random generator. (The first 6 bytes of a version 4 UUID
+/// are random without fixed bits.)
+pub fn os_random() -> u64 {
+    let (a, b) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    let mut x = [0u8; 8];
+    x[..4].copy_from_slice(&a.as_bytes()[..4]);
+    x[4..].copy_from_slice(&b.as_bytes()[..4]);
+    u64::from_be_bytes(x)
+}
+
+/// Deletes a folder that an unfinished Add made. The `.aq-adding` mark goes last, so an
+/// interrupted deletion is finished at the next start.
+pub fn remove_added(dir: &Path) -> std::io::Result<()> {
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        if e.file_name() == marks::ADDING {
+            continue;
+        }
+        if e.file_type()?.is_dir() {
+            std::fs::remove_dir_all(e.path())?;
+        } else {
+            // Files, and links whatever they point to.
+            std::fs::remove_file(e.path()).or_else(|_| std::fs::remove_dir(e.path()))?;
+        }
+    }
+    crate::fsutil::remove_file_if_exists(&dir.join(marks::ADDING))?;
+    std::fs::remove_dir(dir)
 }
 
 /// One row of `generation`.
@@ -786,7 +1084,7 @@ pub struct NewAccount {
     pub groups: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountRow {
     pub id: String,
     pub provider: String,
@@ -801,6 +1099,17 @@ pub struct AccountRow {
 }
 
 impl AccountRow {
+    /// Whether `other` is the same account with the same login. A new name or hiding does not
+    /// change that.
+    pub fn same_login(&self, other: &AccountRow) -> bool {
+        self.id == other.id
+            && self.provider == other.provider
+            && self.kind == other.kind
+            && self.stable_identity == other.stable_identity
+            && self.active_generation == other.active_generation
+            && self.external_path == other.external_path
+    }
+
     fn from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AccountRow> {
         Ok(AccountRow {
             id: r.get(0)?,

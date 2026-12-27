@@ -16,6 +16,7 @@ use aq_core::validity::agy_key;
 use aq_providers::agy::{AgyLoginFailure, classify_login, find_link};
 use aq_providers::codex::LoginError;
 use aq_store::lock::WriterLock;
+use aq_store::marks;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -494,7 +495,7 @@ fn t18_hide_restart_restore() {
 }
 
 /// T40: start-up after an interrupted re-login: the unpromoted `g<N+1>` is deleted, promoted
-/// generations are untouched.
+/// generations are untouched. An interrupted Add is deleted only by its own mark (D75).
 #[test]
 fn t40_startup_deletes_the_unpromoted_generation() {
     let lab = Lab::new();
@@ -533,10 +534,57 @@ fn t40_startup_deletes_the_unpromoted_generation() {
         profiles.join("codex").join("codex-acc9"),
         profiles.join("agy").join("agy-ag7"),
     ];
-    for o in &orphans {
+    let login = |o: &Path| {
         std::fs::create_dir_all(o.join("g1").join("sub")).unwrap();
         std::fs::write(o.join("g1").join("auth.json"), "{}").unwrap();
+    };
+    for (o, p, id) in [
+        (&orphans[0], "codex", "codex-acc9"),
+        (&orphans[1], "antigravity", "agy-ag7"),
+    ] {
+        login(o);
+        marks::write_adding(o, p, id).unwrap();
     }
+    // D75: every folder without that mark, or with an owner mark too, is kept and listed.
+    let codex_dir = |id: &str| profiles.join("codex").join(id);
+    let mark = |id: &str, line: &str| {
+        login(&codex_dir(id));
+        std::fs::write(codex_dir(id).join(marks::ADDING), line).unwrap();
+    };
+    login(&codex_dir("codex-k-unmarked"));
+    std::fs::create_dir_all(codex_dir("codex-k-empty")).unwrap();
+    mark("codex-k-both", "1 codex codex-k-both\n");
+    marks::write_owner(
+        &codex_dir("codex-k-both"),
+        &marks::Owner {
+            provider: "codex".into(),
+            id: "codex-k-both".into(),
+            h: marks::identity_hash("codex", "codex:u:a"),
+        },
+    )
+    .unwrap();
+    // Even an owner mark that is no valid one keeps the folder.
+    mark("codex-k-badowner", "1 codex codex-k-badowner\n");
+    std::fs::write(codex_dir("codex-k-badowner").join(marks::OWNER), "?").unwrap();
+    mark("codex-k-malformed", "codex codex-k-malformed\n");
+    mark("codex-k-otherid", "1 codex codex-acc9\n");
+    mark("codex-k-otherprov", "1 antigravity codex-k-otherprov\n");
+    login(&codex_dir("codex-k-dirmark"));
+    std::fs::create_dir(codex_dir("codex-k-dirmark").join(marks::ADDING)).unwrap();
+    login(&codex_dir("codex-k-linkmark"));
+    let kept: Vec<PathBuf> = [
+        "codex-k-badowner",
+        "codex-k-both",
+        "codex-k-dirmark",
+        "codex-k-empty",
+        "codex-k-linkmark",
+        "codex-k-malformed",
+        "codex-k-otherid",
+        "codex-k-otherprov",
+        "codex-k-unmarked",
+    ]
+    .map(codex_dir)
+    .to_vec();
     // Left alone: a name that is not an id, a file, and a junction to a folder outside.
     let odd = profiles.join("agy").join("Not An Id");
     std::fs::create_dir_all(&odd).unwrap();
@@ -547,6 +595,9 @@ fn t40_startup_deletes_the_unpromoted_generation() {
     std::fs::write(outside.join("keep.txt"), "keep").unwrap();
     let link = profiles.join("agy").join("agy-link");
     aq_store::junction::create(&link, &outside).unwrap();
+    aq_store::junction::create(&codex_dir("codex-k-linkmark").join(marks::ADDING), &outside)
+        .unwrap();
+    let kept_before: Vec<_> = kept.iter().map(|d| hashes(d)).collect();
     let g1: Vec<_> = [
         gdir(&lab, "codex", &mine.id, 1),
         gdir(&lab, "antigravity", "agy-ag1", 1),
@@ -577,6 +628,16 @@ fn t40_startup_deletes_the_unpromoted_generation() {
     for o in &orphans {
         assert!(!o.exists(), "{}: orphan deleted", o.display());
     }
+    for (d, before) in kept.iter().zip(&kept_before) {
+        assert!(d.is_dir(), "{}: kept", d.display());
+        assert_eq!(*before, hashes(d), "{}: unchanged", d.display());
+    }
+    let mut listed = e.snapshot().kept_folders.clone();
+    listed.sort();
+    let mut want = kept.clone();
+    want.push(odd.clone());
+    want.sort();
+    assert_eq!(listed, want, "Manage lists every kept folder");
     assert!(odd.is_dir(), "a name that is not an id is kept");
     assert!(file.is_file(), "a file is kept");
     assert!(link.exists(), "a junction is not removed");
@@ -722,8 +783,9 @@ fn t47_promoted_generations_are_never_deleted() {
 /// T47 (static part): the only deletions of folders in the product code are the known ones, and
 /// none of them can reach a promoted generation:
 /// - `Store::discard_generation` (refuses a promoted or active generation),
-/// - `Pending::discard` (a new `g1` whose id is not in the catalog),
-/// - the activation's `bin\` junction and recovery's own work folder,
+/// - `store::remove_added` (an Add of this process, or its own mark at start-up, and never an id
+///   that is in the catalog), and the empty `<id>\` a failed Re-login had created,
+/// - the activation's `bin\` junction and recovery's own work folder (R5, and the end of a takeover),
 /// - `Scratch` of the wake request: the new folder it created itself under the temp directory.
 #[test]
 fn t47_no_other_code_path_deletes_folders() {
@@ -753,12 +815,14 @@ fn t47_no_other_code_path_deletes_folders() {
         }
     }
     let want: BTreeMap<String, usize> = [
-        ("crates/aq-app/src/inventory.rs", 2),
+        ("crates/aq-app/src/accounts.rs", 1),
         ("crates/aq-providers/src/wake.rs", 1),
+        // The purge of a deleted account: `login`, then the emptied stage (T58).
+        ("crates/aq-store/src/delete.rs", 2),
         ("crates/aq-store/src/fsutil.rs", 2),
         ("crates/aq-store/src/junction.rs", 3),
-        ("crates/aq-store/src/recovery.rs", 1),
-        ("crates/aq-store/src/store.rs", 2),
+        ("crates/aq-store/src/recovery.rs", 2),
+        ("crates/aq-store/src/store.rs", 4),
     ]
     .into_iter()
     .map(|(k, v)| (k.to_string(), v))
@@ -778,14 +842,12 @@ fn agy_lab() -> Lab {
     lab
 }
 
+/// No folder of an account numbered `n` (`agy-ag<n>-<16 hex>`) exists.
 fn ag_gone(lab: &Lab, n: u32) -> bool {
-    !lab.cfg
-        .root
-        .managed_generation_dir("antigravity", &format!("agy-ag{n}"), 1)
+    let base = format!("agy-ag{n}-");
+    std::fs::read_dir(lab.cfg.root.profiles_dir().join("agy"))
         .unwrap()
-        .parent()
-        .unwrap()
-        .exists()
+        .all(|e| !e.unwrap().file_name().to_string_lossy().starts_with(&base))
 }
 
 /// T56: Antigravity Add with the isolation protocol (fakes): success binds the key; `PROFILE`,
@@ -825,7 +887,30 @@ fn t56_agy_add_protocol() {
         }
     );
     assert_eq!(e.snapshot().flow_link, None);
-    let a = account(&lab, "agy-ag1");
+    // The id has a random part (D75); the label keeps its number.
+    let id1 = e
+        .snapshot()
+        .model
+        .units
+        .iter()
+        .find(|u| u.account.as_ref().is_some_and(|a| a.label == "AG 1"))
+        .unwrap()
+        .unit
+        .clone();
+    assert!(
+        id1.strip_prefix("agy-ag1-")
+            .is_some_and(|r| marks::is_hex(r, 16)),
+        "{id1}"
+    );
+    let own = lab
+        .cfg
+        .root
+        .managed_account_dir("antigravity", &id1)
+        .unwrap();
+    assert_eq!(marks::adding(&own), None, "the Add mark is gone");
+    assert!(marks::is_absent(&own.join(marks::ADDING)));
+    let a = account(&lab, &id1);
+    assert_eq!(marks::owner(&own), Some(aq_store::Store::owner_of(&a)));
     assert_eq!(
         (
             a.kind.as_str(),
@@ -838,16 +923,12 @@ fn t56_agy_add_protocol() {
             Some(1)
         )
     );
-    assert!(
-        gdir(&lab, "antigravity", "agy-ag1", 1)
-            .join(".gemini")
-            .is_dir()
-    );
+    assert!(gdir(&lab, "antigravity", &id1, 1).join(".gemini").is_dir());
     wait_for("the new card", 20, || {
-        attempt(&e.snapshot(), "agy-ag1") == Some(AttemptStatus::Ok)
+        attempt(&e.snapshot(), &id1) == Some(AttemptStatus::Ok)
     });
     // Every run in g1 was a profile run; no run of the default login set the variable.
-    let g1_log = log_lines(&gdir(&lab, "antigravity", "agy-ag1", 1), "fake-agy.log");
+    let g1_log = log_lines(&gdir(&lab, "antigravity", &id1, 1), "fake-agy.log");
     assert!(
         g1_log
             .iter()
@@ -898,7 +979,7 @@ fn t56_agy_add_protocol() {
     let Flow::Failed(FlowKind::Add, FlowError::AlreadyKnown { id, .. }) = &f else {
         panic!("{f:?}")
     };
-    assert_eq!(id, "agy-ag1");
+    assert_eq!(*id, id1);
     assert!(ag_gone(&lab, 2), "a duplicate deletes g1");
 
     // Signing in to the default login's own account is a duplicate of nothing in the catalog: it

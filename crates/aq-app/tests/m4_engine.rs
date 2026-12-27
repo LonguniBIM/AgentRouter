@@ -499,6 +499,123 @@ fn t57_blocked_recovery_is_left_only_by_a_command() {
     assert!(lab.dir.join("moved.db").exists());
 }
 
+/// Makes the state one that v0.2.0 wrote.
+fn to_1_0(lab: &Lab) {
+    let (_w, store) = lab.writer();
+    let c = store.conn();
+    c.execute("UPDATE meta SET min_writer_minor = 0", [])
+        .unwrap();
+    c.pragma_update(None, "user_version", 100).unwrap();
+}
+
+/// T62 in the engine (§6.7 *A 1.0 state is never used by v0.2.1*): the window that `bin\` points
+/// to finishes the update before anything else; any other window only names `aq activate`.
+#[test]
+fn t62_a_1_0_state_is_activated_only_by_the_active_build() {
+    let own = env!("CARGO_PKG_VERSION");
+    for active in [false, true] {
+        let mut lab = Lab::new();
+        seed(&lab, 1);
+        to_1_0(&lab);
+        let root = lab.cfg.root.clone();
+        let dir = root.versions_dir().join(own);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = root.versions_dir().join("0.2.0");
+        std::fs::create_dir_all(&old).unwrap();
+        let target = if active { &dir } else { &old };
+        aq_store::junction::create(&root.bin_dir(), target).unwrap();
+        lab.cfg.exe_dir = Some(dir);
+        let e = start(&lab);
+        if active {
+            wait_for("normal", 20, || settled(&e));
+            let (v, min): (i64, i64) = {
+                let s = aq_store::Store::open_reader(&root, aq_store::BUILD_SCHEMA).unwrap();
+                let q = |sql| s.conn().query_row(sql, [], |r| r.get(0)).unwrap();
+                (
+                    q("PRAGMA user_version"),
+                    q("SELECT min_writer_minor FROM meta"),
+                )
+            };
+            assert_eq!((v, min), (101, 1));
+            continue;
+        }
+        wait_for(
+            "read-only",
+            10,
+            || matches!(&e.snapshot().mode, Mode::ReadOnly(w) if w.contains("aq activate")),
+        );
+        e.send(Cmd::Refresh(None));
+        e.send(Cmd::Add(Provider::Codex));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(matches!(e.snapshot().mode, Mode::ReadOnly(_)));
+        assert!(Journal::read(&root).unwrap().is_none(), "nothing written");
+        assert_eq!(starts(&lab.cfg.codex_home, "fake-codex.log"), 0);
+    }
+}
+
+/// T62 in the engine: an old build's recovery waits for *Rebuild*, and the end names
+/// `aq activate` while `bin\` still points to that build.
+#[test]
+fn t62_an_old_recovery_waits_for_the_click() {
+    let lab = Lab::new();
+    seed(&lab, 1);
+    let root = lab.cfg.root.clone();
+    {
+        let (_w, store) = lab.writer();
+        store.backup(now_epoch()).unwrap();
+    }
+    let old = root.versions_dir().join("0.2.0");
+    std::fs::create_dir_all(&old).unwrap();
+    aq_store::junction::create(&root.bin_dir(), &old).unwrap();
+    std::fs::write(
+        root.activation_json(),
+        format!(
+            r#"{{"state":"in_progress","kind":"recovery","owner":1,"step":"R1",
+                "recoveryId":"11111111-2222-3333-4444-555555555555","startedAt":{}}}"#,
+            now_epoch()
+        ),
+    )
+    .unwrap();
+    let before = std::fs::read(root.activation_json()).unwrap();
+    let e = start(&lab);
+    wait_for("old recovery", 10, || {
+        matches!(e.snapshot().mode, Mode::OldRecovery(_))
+    });
+    for c in [
+        Cmd::Refresh(None),
+        Cmd::StartRecovery,
+        Cmd::LeaveBlockedRecovery(aq_store::recovery::Leave::TryAgain),
+        Cmd::LeaveBlockedRecovery(aq_store::recovery::Leave::StartOver),
+    ] {
+        e.send(c);
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(matches!(e.snapshot().mode, Mode::OldRecovery(_)));
+    assert_eq!(std::fs::read(root.activation_json()).unwrap(), before);
+    e.send(Cmd::LeaveBlockedRecovery(
+        aq_store::recovery::Leave::Rebuild,
+    ));
+    wait_for("R6", 15, || {
+        matches!(e.snapshot().mode, Mode::Choose { .. })
+    });
+    let Mode::Choose {
+        classification,
+        backups,
+    } = e.snapshot().mode.clone()
+    else {
+        unreachable!()
+    };
+    assert_eq!(classification, Classification::ReadableComplete);
+    e.send(Cmd::Choose(Choice {
+        branch: Branch::MergeForward,
+        backup: Some(backups[0].clone()),
+        backup_sha256: None,
+    }));
+    wait_for("normal", 20, || e.snapshot().mode == Mode::Normal);
+    let notice = e.snapshot().notice.clone().unwrap();
+    assert!(notice.contains("aq activate"), "{notice}");
+}
+
 /// T44, last case: a corrupt catalog opens the recovery flow, and every action is withheld.
 #[test]
 fn t44_corrupt_catalog_opens_recovery_and_withholds_actions() {

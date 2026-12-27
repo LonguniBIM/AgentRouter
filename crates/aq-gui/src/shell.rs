@@ -16,9 +16,10 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::{
     FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, NIF_GUID, NIF_INFO,
-    NIIF_NONE, NIM_MODIFY, NOTIFYICONDATAW, SIGDN_FILESYSPATH, Shell_NotifyIconW,
+    NIIF_NONE, NIM_MODIFY, NOTIFYICONDATAW, SIGDN_FILESYSPATH, Shell_NotifyIconW, ShellExecuteW,
 };
-use windows::core::GUID;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{GUID, HSTRING};
 
 pub struct Desktop {
     rx: Receiver<Outside>,
@@ -183,6 +184,24 @@ impl Shell for Desktop {
         copy_wide(&mut d.szInfo, text);
         // SAFETY: `d` is fully initialised and lives through the call.
         let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
+    }
+
+    fn open_folder(&mut self, path: &std::path::Path) {
+        if !path.is_dir() {
+            return;
+        }
+        let p = HSTRING::from(path);
+        // SAFETY: both strings live through the call; `explore` only shows a folder.
+        unsafe {
+            ShellExecuteW(
+                None,
+                windows::core::w!("explore"),
+                &p,
+                None,
+                None,
+                SW_SHOWNORMAL,
+            )
+        };
     }
 
     fn pick_folder(&mut self, ctx: &egui::Context) -> Option<Receiver<PathBuf>> {

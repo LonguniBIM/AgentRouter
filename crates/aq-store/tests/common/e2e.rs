@@ -46,6 +46,7 @@ fn error_of(v: &Value) -> Error {
         "storage_full" => Error::Io(std::io::Error::new(std::io::ErrorKind::StorageFull, msg)),
         "journal" => Error::Journal(msg),
         "read_only" => Error::ReadOnly(msg),
+        "refused" => Error::Refused(msg),
         _ => Error::Invalid(format!("e2e: {msg}")),
     }
 }
@@ -101,6 +102,23 @@ fn drive(
     panic!("the driver stopped without a result")
 }
 
+/// The `aq-e2e-driver.exe` that was built from the source of the real v0.2.0 (packaged T62).
+pub fn old_driver() -> Option<PathBuf> {
+    std::env::var_os("AQ_PREVIOUS_DRIVER")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// A run of the real v0.2.0 code. `on_choose` answers its R6.
+pub fn old_run(
+    exe: &PathBuf,
+    request: Value,
+    hooks: &dyn aq_store::hooks::Hooks,
+    on_choose: &dyn Fn(&Value) -> Value,
+) -> Result<Value> {
+    drive(exe, request, hooks, &|| {}, on_choose)
+}
+
 fn ms(d: std::time::Duration) -> u64 {
     d.as_millis() as u64
 }
@@ -134,7 +152,7 @@ fn recover(
         "root": root.path(),
         "owner": owner,
         "now": now,
-        "leave": leave.map(|l| match l { Leave::TryAgain => "try_again", Leave::StartOver => "start_over" }),
+        "leave": leave.map(|l| match l { Leave::TryAgain => "try_again", Leave::StartOver => "start_over", Leave::Rebuild => "rebuild", Leave::WithoutLost => "without_lost" }),
         "publicationWaitMs": ms(env.publication_wait),
         "writerWaitMs": ms(env.writer_wait),
     });

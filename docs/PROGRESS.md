@@ -1,6 +1,6 @@
-# AI Quota 5.11 — Progress
+# AI Quota 5.12 — Progress
 
-This file tracks progress against the approved **PLAN 5.11** (`docs/review/PLAN-AI-Quota-5.11-candidate.md`, SHA-256 `F2D8E6F1…E975`) and **SPEC 5.11** (`4230EBB7…25C5`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24 and A7–A10 on 2026-12-25:
+This file tracks progress against the approved **PLAN 5.12** (`docs/review/PLAN-AI-Quota-5.12-candidate.md`, SHA-256 `219108E1…2FE5`) and **SPEC 5.12** (`ED333A45…EC88`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24, A7–A10 on 2026-12-25 and A11 (recorded on 2026-12-27):
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
 - A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
@@ -11,6 +11,7 @@ This file tracks progress against the approved **PLAN 5.11** (`docs/review/PLAN-
 - A8, decisions D49–D59 from M6b: `docs/review/AMD-20261225-18-A8-Approval.md`.
 - A9, the Antigravity idle rule D60 from V5: `docs/review/AMD-20261225-19-A9-Approval.md`.
 - A10, the shim package and the uninstaller, D65–D67 from D47: `docs/review/AMD-20261225-20-A10-Approval.md`.
+- A11, deleting an account, D68–D79 for M5b (v0.2.1): `docs/review/AMD-20261226-27-A11-Approval.md`.
 
 PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
@@ -97,6 +98,11 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
   - **V4 PASS (2026-12-25, codex 0.179.0, `gpt-6.2-sol`):** `docs/review/evidence/V4-result.md`. Recorded in the matrix (D62).
   - **V5 PASS (2026-12-25, agy 1.6.4, `gemini-4-neon-low`):** the completed run and the killed run pass, both on one profile in different windows; the completion signal is decided (**Q70** → **D61**), see `docs/review/evidence/V5-status.md`. The first attempt sent nothing, because the idle rule did not fit what agy reports; **Q69** became **D60**, amendment **A9** (SPEC/PLAN 5.10), **approved on 2026-12-25**.
   - The Owner answered Q58–Q68 as **D49–D59** on 2026-12-25 (`docs/review/evidence/M6b-owner-decisions.md`), all as proposed. Amendment **A8** carries them into SPEC/PLAN 5.9 (`docs/review/AMD-20261225-18-A8-M6b-Decisions.md`); the Owner **approved it on 2026-12-25** (`docs/review/AMD-20261225-18-A8-Approval.md`), so SPEC/PLAN 5.9 became authoritative (since replaced by 5.10, A9).
+- [x] **M5b · Delete account (v0.2.1)** — exit criteria met on fakes (2026-12-27), branch `claude/m5b-delete-account-0d6cf2`, PR #14; not merged or released.
+  - Five slices: `83509c5` (marks, kept folders, random ids: D75), `c886ef7` (journal format 2, schema 1.1, takeover), `4174be7` (the lease), `b339c95` (the deletion), and the commit of this entry (T62 with the real v0.2.0 programs, release notes).
+  - T58–T62, T40 and T47 pass, and T24, T25, T46, T48, T51, T53 and T57 still pass. **Packaged T62: PASS** with the shipped v0.2.0 and v0.2.1 programs. See `docs/review/evidence/M5b-delete-account-report.md`.
+  - No way back to v0.2.0 (D77). The documented limit was reproduced: with `activation.json` and `state.db` both lost, *Start empty* in the v0.2.0 window deletes login folders. The release notes warn of it.
+  - Still to do, each with the Owner's yes (D76): merge, tag `v0.2.1`, GitHub release. V9, `cargo audit`, `cargo deny` and the PLAN §7.4 read-only check (default logins) pass on 2026-12-27; so does adding and deleting a real managed Codex account in a temporary data root (Owner).
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
   - **v0.1 (2026-12-24): released.** Exit criteria met (V9 by D30, design by A5). PR #3 merged as `aba0c74`; tag `v0.1.0` on that commit; GitHub release https://github.com/LonguniBIM/AgentRouter/releases/tag/v0.1.0 with `ai-quota-0.1.0-windows-x64.zip` (SHA-256 `98661d47…f988`; `aq-gui.exe` `7F75FEBB…`, `aq.exe` `C06AE772…`). The `RELEASE-NOTES.md` inside that zip was frozen with the tested package and still names SPEC/PLAN 5.5 and V9 as open; `docs/release/RELEASE-NOTES-0.1.md` is current.

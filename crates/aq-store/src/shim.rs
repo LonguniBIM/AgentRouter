@@ -100,7 +100,8 @@ impl Store {
             .query_row(
                 "SELECT id, provider, kind = 'managed', hidden <> 0, stable_identity,
                         active_generation
-                 FROM account WHERE id = ?1",
+                 FROM account
+                 WHERE id = ?1 AND substr(stable_identity, 1, 8) <> 'deleted:'",
                 [&target.account_ref],
                 |r| {
                     Ok(ShimAccount {

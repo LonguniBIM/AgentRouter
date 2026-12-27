@@ -31,6 +31,8 @@ pub struct Config {
     /// Hard timeout of a wake request (§5.6 W6 step 4).
     pub wake_timeout: Duration,
     pub clock: Arc<dyn Clock>,
+    /// The folder this program was started from.
+    pub exe_dir: Option<PathBuf>,
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -95,7 +97,18 @@ impl Config {
             login_timeout: Duration::from_secs(300),
             wake_timeout: aq_providers::wake::TIMEOUT,
             clock: Arc::new(SystemClock),
+            exe_dir: std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(PathBuf::from)),
         })
+    }
+
+    /// Whether this program is the build that `bin\` points to. Only that window finishes an
+    /// update by itself (§6.7 *A 1.0 state is never used by v0.2.1*).
+    pub fn is_active_build(&self) -> bool {
+        self.exe_dir
+            .as_ref()
+            .is_some_and(|d| aq_store::junction::points_to(&self.root.bin_dir(), d))
     }
 
     pub fn supported(&self, provider: aq_core::model::Provider, version: Option<&str>) -> bool {

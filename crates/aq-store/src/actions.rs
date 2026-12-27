@@ -79,7 +79,12 @@ impl Store {
     /// W6 step 2: G1 and the `claimed` row, in one transaction.
     pub fn claim_wake(&self, c: &Claim, now: i64) -> Result<()> {
         self.require_writer()?;
+        self.account(&c.unit)?;
         let tx = self.conn().unchecked_transaction()?;
+        // §5.10: one key has one gate. A second one could allow what this one forbids.
+        if crate::guard::has_second_gate(&tx, &c.unit, &c.grp)? {
+            return Err(Error::NoRowChanged("G1: a second gate of the key".into()));
+        }
         one(
             tx.execute(
                 "UPDATE wake_gate SET state = 'in_flight', attempt_id = ?3, updated_at = ?4
@@ -189,6 +194,7 @@ impl Store {
     /// G6: `blocked` → `open` (the two-read idle and W7 conditions are decided by `aq-core`).
     pub fn reopen_wake(&self, unit: &str, grp: &str, now: i64) -> Result<()> {
         self.require_writer()?;
+        self.account(unit)?;
         one(
             self.conn().execute(
                 "UPDATE wake_gate SET state = 'open', updated_at = ?3
@@ -202,6 +208,7 @@ impl Store {
     /// G7: `blocked` → `suspended` (`provider_contradiction`).
     pub fn contradict_wake(&self, unit: &str, grp: &str, now: i64) -> Result<()> {
         self.require_writer()?;
+        self.account(unit)?;
         one(
             self.conn().execute(
                 "UPDATE wake_gate SET state = 'suspended', suspend_reason = 'provider_contradiction',
@@ -216,6 +223,7 @@ impl Store {
     /// G8 (W8): only the user turning Wake on again for the unit.
     pub fn reenable_wake(&self, unit: &str, grp: &str, now: i64) -> Result<()> {
         self.require_writer()?;
+        self.account(unit)?;
         one(
             self.conn().execute(
                 "UPDATE wake_gate SET state = 'open', suspend_reason = NULL, updated_at = ?3
@@ -262,6 +270,7 @@ impl Store {
         now: i64,
     ) -> Result<()> {
         self.require_writer()?;
+        self.account(&c.unit)?;
         self.conn().execute(
             "INSERT INTO action (id, kind, unit, grp, identity, generation, binary_id, cli_version,
                                  idempotency_key, credit_id, observed, creator_epoch,

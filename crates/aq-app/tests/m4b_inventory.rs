@@ -88,8 +88,10 @@ fn hashes(dir: &Path) -> BTreeMap<String, String> {
 }
 
 fn no_leftovers(lab: &Lab, id: &str) {
-    let d = lab.cfg.root.managed_generation_dir("codex", id, 1).unwrap();
-    assert!(!d.exists(), "g1 of a failed Add is deleted");
+    for e in std::fs::read_dir(lab.cfg.root.profiles_dir().join("codex")).unwrap() {
+        let name = e.unwrap().file_name().to_string_lossy().into_owned();
+        assert!(!name.starts_with(id), "{name}: a failed Add is deleted");
+    }
 }
 
 /// T15: a new login; one already visible; hidden; registered external; and every way to fail.
@@ -145,8 +147,10 @@ fn t15_add_account_and_duplicates() {
         }
     );
     wait_for("the new card", 20, || {
-        attempt(&e.snapshot(), "codex-acc1") == Some(AttemptStatus::Ok)
+        let s = e.snapshot();
+        attempt(&s, &id_of(&s.model, "acc1")) == Some(AttemptStatus::Ok)
     });
+    let acc1 = id_of(&e.snapshot().model, "acc1");
     let c = cards(&lab, &e.snapshot(), Provider::Codex);
     assert_eq!(
         c.iter().filter(|c| c.kind == ProfileKind::Managed).count(),
@@ -155,7 +159,7 @@ fn t15_add_account_and_duplicates() {
     assert!(
         lab.cfg
             .root
-            .managed_generation_dir("codex", "codex-acc1", 1)
+            .managed_generation_dir("codex", &acc1, 1)
             .unwrap()
             .is_dir()
     );
@@ -169,7 +173,7 @@ fn t15_add_account_and_duplicates() {
     let g1 = lab
         .cfg
         .root
-        .managed_generation_dir("codex", "codex-acc1", 1)
+        .managed_generation_dir("codex", &acc1, 1)
         .unwrap();
     assert!(aq_store::acl::access_of(&g1).unwrap().user_only);
     for f in std::fs::read_dir(&g1).unwrap() {
@@ -183,7 +187,7 @@ fn t15_add_account_and_duplicates() {
 
     // Duplicates point to the existing card, or to the restore path.
     for (n, id, hidden, external) in [
-        (1, "codex-acc1", false, false),
+        (1, acc1.as_str(), false, false),
         (2, "codex-acc2", true, false),
         (3, "codex-ext1", false, true),
     ] {
@@ -618,7 +622,10 @@ fn t55_identity_change_discards_the_read() {
                 .iter()
                 .all(|x| !x.view.fresh && x.view.weekly.is_valid())
         );
-        assert_eq!(c.focused().status, "Read discarded: the login changed");
+        assert_eq!(
+            c.focused().status,
+            "Not used: its login folder holds another account"
+        );
     }
 }
 
@@ -642,10 +649,11 @@ fn t44_register_moves_a_card_whose_folder_changed_login() {
     }
     wait_for("both read", 40, || {
         settled(&e)
-            && ["agy-ext1", "agy-ext2"]
-                .iter()
-                .all(|id| attempt(&e.snapshot(), id) == Some(AttemptStatus::Ok))
+            && ["Ext 1", "Ext 2"].iter().all(|l| {
+                attempt(&e.snapshot(), &id_of(&e.snapshot().model, l)) == Some(AttemptStatus::Ok)
+            })
     });
+    let ext1 = id_of(&e.snapshot().model, "Ext 1");
 
     // Folder a now holds another account (the user signed in there again), and Ext 1's login
     // is in folder c.
@@ -653,7 +661,7 @@ fn t44_register_moves_a_card_whose_folder_changed_login() {
     let c = lab.agy_folder("c", &agy_fixture()[1].scenario());
     e.send(Cmd::Refresh(Some(Provider::Antigravity)));
     wait_for("identity_changed", 30, || {
-        settled(&e) && attempt(&e.snapshot(), "agy-ext1") == Some(AttemptStatus::IdentityChanged)
+        settled(&e) && attempt(&e.snapshot(), &ext1) == Some(AttemptStatus::IdentityChanged)
     });
 
     // Ext 2's login copied elsewhere is still a duplicate: its card's folder holds it.
@@ -672,7 +680,7 @@ fn t44_register_moves_a_card_whose_folder_changed_login() {
         }
     );
     wait_for("Ext 1 reads from c", 40, || {
-        settled(&e) && attempt(&e.snapshot(), "agy-ext1") == Some(AttemptStatus::Ok)
+        settled(&e) && attempt(&e.snapshot(), &ext1) == Some(AttemptStatus::Ok)
     });
     // Folder a is free again, and its new login becomes a card of its own.
     assert_eq!(
@@ -694,9 +702,9 @@ fn t44_register_moves_a_card_whose_folder_changed_login() {
     );
     wait_for("all read", 40, || {
         settled(&e)
-            && ["agy-ext1", "agy-ext2", "agy-ext3"]
-                .iter()
-                .all(|id| attempt(&e.snapshot(), id) == Some(AttemptStatus::Ok))
+            && ["Ext 1", "Ext 2", "Ext 3"].iter().all(|l| {
+                attempt(&e.snapshot(), &id_of(&e.snapshot().model, l)) == Some(AttemptStatus::Ok)
+            })
     });
     assert_eq!(cards(&lab, &e.snapshot(), Provider::Antigravity).len(), 3);
 }
