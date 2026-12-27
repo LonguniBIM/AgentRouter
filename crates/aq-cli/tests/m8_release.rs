@@ -1270,3 +1270,39 @@ fn t48_release_upgrade_from_the_v0_2_0_package_and_no_way_back() {
     }
     assert_eq!(units(VERSION), n);
 }
+
+/// A patch release over the real v0.2.1 package, back to it, and on again: the same state format,
+/// so every account stays readable. Each activation leaves automation suspended.
+#[test]
+#[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
+fn t48_release_v0_2_1_and_this_version_both_ways() {
+    let old =
+        std::env::var_os("AQ_PATCH_RELEASE_DIR").expect("AQ_PATCH_RELEASE_DIR: the v0.2.1 package");
+    let lab = seeded();
+    let root = lab.cfg.root.clone();
+    let units = |v: &str| {
+        let o = aq_of(&lab, v, &["read", "--refresh", "--provider", "codex"]).json();
+        let u = o["units"].as_array().unwrap().clone();
+        // The two managed accounts; the default login of this lab is signed out.
+        let fresh = u.iter().filter(|u| u["fresh"] == true).count();
+        assert_eq!(fresh, 2, "{v}: {o}");
+        u.len()
+    };
+    let o = install_cmd(&lab, std::path::Path::new(&old));
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    assert_eq!(units("0.2.1"), 3);
+
+    let o = install_cmd(&lab, &release_dir());
+    assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
+    for (n, v) in [VERSION, "0.2.1", VERSION].into_iter().enumerate() {
+        if n > 0 {
+            let o = aq_of(&lab, v, &["activate", v]);
+            assert_eq!(o.code, 0, "{v}: {} {}", o.stdout, o.stderr);
+        }
+        assert_eq!(bin_version(&root).as_deref(), Some(v));
+        assert!(journal(&root).unwrap().is_done());
+        assert_eq!(q1::<i64>(&db(&root), "PRAGMA user_version"), 101);
+        assert_suspended(&root);
+        assert_eq!(units(v), 3, "{v}");
+    }
+}

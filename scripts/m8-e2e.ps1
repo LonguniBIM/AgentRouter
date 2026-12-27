@@ -12,7 +12,8 @@
 param(
     [switch]$SkipPackage,     # reuse dist\ and target\package as they are
     [string]$PreviousRelease, # folder of the v0.2.0 package
-    [string]$PreviousDriver   # aq-e2e-driver.exe built from v0.2.0
+    [string]$PreviousDriver,  # aq-e2e-driver.exe built from v0.2.0
+    [string]$PatchRelease     # folder of the v0.2.1 package: upgrade from it and back
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -31,6 +32,12 @@ if ($PreviousRelease) {
 } else {
     Write-Warning 'No -PreviousRelease: the v0.2.0 -> v0.2.1 upgrade tests are skipped.'
     $skip = @('--skip', 't48_release_upgrade_from_the_v0_2_0_package')
+}
+if ($PatchRelease) {
+    $env:AQ_PATCH_RELEASE_DIR = (Resolve-Path $PatchRelease).Path
+} else {
+    Write-Warning 'No -PatchRelease: the upgrade from v0.2.1 and back is skipped.'
+    $skip += @('--skip', 't48_release_v0_2_1_and_this_version_both_ways')
 }
 $t62 = $PreviousRelease -and $PreviousDriver
 if ($t62) {
@@ -57,6 +64,6 @@ try {
         if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
     }
 } finally {
-    Remove-Item Env:AQ_RELEASE_DIR, Env:AQ_E2E_DRIVER, Env:AQ_PREVIOUS_RELEASE_DIR, Env:AQ_PREVIOUS_DRIVER -ErrorAction SilentlyContinue
+    Remove-Item Env:AQ_RELEASE_DIR, Env:AQ_E2E_DRIVER, Env:AQ_PREVIOUS_RELEASE_DIR, Env:AQ_PREVIOUS_DRIVER, Env:AQ_PATCH_RELEASE_DIR -ErrorAction SilentlyContinue
 }
 exit $failed

@@ -1068,7 +1068,7 @@ impl App {
                 theme::ACCENT,
             ),
             Empty::ReadFailed(a) => (
-                capital(board::attempt_text(*a)),
+                capital(a),
                 format!("The default {} login could not be read.", tab_name(tab)),
                 theme::RED,
             ),

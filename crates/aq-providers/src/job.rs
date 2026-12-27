@@ -142,32 +142,61 @@ impl Job {
         &self,
         cmd: &mut Command,
     ) -> Result<(Vec<u8>, Option<i32>), crate::ReadError> {
-        use tokio::io::AsyncReadExt;
+        let (stdout, _, code) = self.run_captured_both(cmd).await?;
+        Ok((stdout, code))
+    }
+
+    /// As [`Job::run_captured`], with stderr as the second value; empty if it is not piped.
+    pub async fn run_captured_both(
+        &self,
+        cmd: &mut Command,
+    ) -> Result<(Vec<u8>, Vec<u8>, Option<i32>), crate::ReadError> {
         let mut child = self
             .spawn(cmd)
             .map_err(|e| crate::ReadError::Spawn(e.to_string()))?;
-        let mut stdout = child.stdout.take().expect("stdout must be piped");
-        let buf = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink = buf.clone();
-        let reader = tokio::spawn(async move {
-            let mut chunk = [0u8; 8192];
-            loop {
-                match stdout.read(&mut chunk).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => sink.lock().expect("buffer").extend_from_slice(&chunk[..n]),
-                }
-            }
-        });
+        let (out, out_reader) = collect(child.stdout.take().expect("stdout must be piped"));
+        let (err, err_reader) = child.stderr.take().map(collect).unzip();
         let status = child
             .wait()
             .await
             .map_err(|e| crate::ReadError::Provider(e.to_string()))?;
-        if tokio::time::timeout(DRAIN_GRACE, reader).await.is_err() {
-            // A descendant still holds the pipe; what the child wrote is already buffered.
+        let drain = async {
+            let _ = out_reader.await;
+            if let Some(r) = err_reader {
+                let _ = r.await;
+            }
+        };
+        if tokio::time::timeout(DRAIN_GRACE, drain).await.is_err() {
+            // A descendant still holds a pipe; what the child wrote is already buffered.
         }
-        let out = std::mem::take(&mut *buf.lock().expect("buffer"));
-        Ok((out, status.code()))
+        let take = |b: &Buffer| std::mem::take(&mut *b.lock().expect("buffer"));
+        Ok((
+            take(&out),
+            err.as_ref().map(take).unwrap_or_default(),
+            status.code(),
+        ))
     }
+}
+
+type Buffer = std::sync::Arc<std::sync::Mutex<Vec<u8>>>;
+
+/// Reads `pipe` to its end into a buffer that can be taken before the end.
+fn collect(
+    mut pipe: impl tokio::io::AsyncRead + Unpin + Send + 'static,
+) -> (Buffer, tokio::task::JoinHandle<()>) {
+    use tokio::io::AsyncReadExt;
+    let buf = Buffer::default();
+    let sink = buf.clone();
+    let reader = tokio::spawn(async move {
+        let mut chunk = [0u8; 8192];
+        loop {
+            match pipe.read(&mut chunk).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => sink.lock().expect("buffer").extend_from_slice(&chunk[..n]),
+            }
+        }
+    });
+    (buf, reader)
 }
 
 /// How long output is still collected after a child exits.

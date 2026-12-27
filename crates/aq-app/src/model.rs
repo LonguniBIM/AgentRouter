@@ -77,6 +77,9 @@ pub struct Unit {
     /// The login folder of a managed account: what a deletion would do with it, and whether an
     /// interrupted one left it unusable (§5.10).
     pub login_folder: LoginFolder,
+    /// The latest read failed because the provider wants the account verified in a browser. Known
+    /// to the process that read it only: the published status is `error` (§3.5).
+    pub asks_verification: bool,
 }
 
 impl Unit {
@@ -213,6 +216,7 @@ impl Model {
                     .filter(|a| a.kind == "managed" && grp == crate::wake::group(provider))
                     .and_then(|_| store.wake_gate(unit, grp).ok()),
                 login_folder: account.map_or(LoginFolder::NotManaged, |a| store.login_folder(a)),
+                asks_verification: false,
                 info,
             });
             pooled.entry(provider).or_default().extend(p);

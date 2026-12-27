@@ -1,8 +1,13 @@
-# AI Quota 0.2.1 — release notes
+# AI Quota 0.2.2 — release notes
 
 AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. From v0.2 it can also route `codex` to the account with the most quota left, and start an idle quota window early (wake). Design: SPEC and PLAN 5.12 (amendments A1–A11).
 
-**Read before you upgrade: there is no way back from 0.2.1 to 0.2.0 or older.** See [Rollback](#rollback).
+**Read before you upgrade from 0.2.0 or older: there is no way back to them.** See [Rollback](#rollback). Between 0.2.1 and 0.2.2 you can go both ways.
+
+## New in v0.2.2
+
+- **"Not read: Google asks you to verify this account".** An Antigravity card says so when Google refuses the quota until you verify the account; before, it said "Read failed: CLI error". To fix it, start `agy` with that login, open the verification link it shows, check that the page is on `accounts.google.com`, quit `agy` without sending a prompt, then refresh. For the `Desktop` card start `agy` as usual; for another card set `USERPROFILE` to its login folder and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` to `true` in that terminal first. `aq read` still reports `attemptStatus: "error"`.
+- **An update, a recovery or a change in Settings no longer fails because another program has the file open for a moment** (a virus scanner, a backup). AI Quota waits up to half a second for `activation.json` or `settings.json`.
 
 ## New in v0.2.1
 
@@ -53,15 +58,15 @@ The package holds no profiles, credentials, session copies or fixtures.
 
 Extract the zip, then double-click **`install.cmd`** in the extracted folder. It:
 1. checks every file against `SHA256SUMS`;
-2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.1\`;
-3. runs that copy's `aq.exe activate 0.2.1` (the activation procedure, SPEC §6.7);
+2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.2\`;
+3. runs that copy's `aq.exe activate 0.2.2` (the activation procedure, SPEC §6.7);
 4. adds an **AI Quota** shortcut to the Start Menu, pointing at `%LOCALAPPDATA%\AI-Quota\bin\aq-gui.exe`, and opens the window.
 
-The same steps upgrade a v0.1.0 or v0.2.0 install: your accounts, logins and settings are kept. After the activation automation stays suspended until you turn an opt-in on (auto-switch or wake).
+The same steps upgrade any older install: your accounts, logins and settings are kept. **Every activation turns auto-switch and wake off for every account**: note which ones are on before you upgrade, and turn them on again after it.
 
-After the upgrade, **delete the older folders under `%LOCALAPPDATA%\AI-Quota\versions\`** (`0.1.0`, `0.2.0`) and older extracted packages, so that no older window can be started by mistake.
+After the upgrade, **delete the older folders under `%LOCALAPPDATA%\AI-Quota\versions\`** (`0.1.0`, `0.2.0`; `0.2.1` can stay) and older extracted packages, so that no older window can be started by mistake.
 
-If an older version left a **state recovery** unfinished, finish it with 0.2.1: open the window and choose *Rebuild from the saved copies*. Do not start the older version again.
+If an older version left a **state recovery** unfinished, finish it with this version: open the window and choose *Rebuild from the saved copies*. Do not start the older version again.
 
 Running `install.cmd` again is harmless. **It does not change `PATH`**: the shim stays off until you turn it on. If it stops, the window stays open with the reason:
 - exit 2: a file does not match `SHA256SUMS`; download the package again;
@@ -81,7 +86,7 @@ It **keeps** your data in `%LOCALAPPDATA%\AI-Quota`: `state.db`, `settings.json`
 
 ## Rollback
 
-**There is no way back to v0.2.0 or older.** The state of 0.2.1 (schema 1.1) can only be read by them, and `aq activate` of any older version exits 7 and changes nothing. A fault in 0.2.1 is fixed by a later version.
+**There is no way back to v0.2.0 or older.** They can only read the state of 0.2.1 and later (schema 1.1), and `aq activate` of any older version exits 7 and changes nothing. A fault in 0.2.1 or later is fixed by a later version.
 
 If you start an older `aq-gui.exe` directly, it shows an error or a read-only board, and reads, adds and deletes nothing. **One case is dangerous:** if both `activation.json` and `state.db` are lost, and you then choose *Start empty* in the old window, **that old version deletes your login folders**. This is why the older folders under `versions\` should be deleted. If you see "State recovery required", check first that the window is 0.2.1 or later (`bin\VERSION`, or start it from the Start Menu).
 

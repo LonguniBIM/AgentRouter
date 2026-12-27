@@ -293,6 +293,29 @@ fn m2_agy_faults_and_shapes() {
         AttemptStatus::Error
     );
     assert_eq!(st(json!({ "email": null })), AttemptStatus::AuthFailure);
+    // Google wants the account verified, on either stream, with or without a JSON document. The
+    // published status stays `error`.
+    let verify = "PERMISSION_DENIED (code 403): Verify your account to continue.";
+    for s in [
+        json!({ "usage": { "status": "ERROR", "error": verify }, "usageExit": 1 }),
+        json!({ "usage": { "status": "ERROR", "error": verify } }),
+        json!({ "usageRaw": verify, "usageExit": 1 }),
+        json!({ "usageRaw": "", "usageStderr": verify, "usageExit": 1 }),
+    ] {
+        let e = agy_status(s.clone(), t).unwrap_err();
+        assert_eq!(e, aq_providers::ReadError::VerificationRequired, "{s}");
+        assert_eq!(e.kind(), "verification_required");
+        assert_eq!(e.attempt_status(), AttemptStatus::Error);
+    }
+    // The words alone do not fail a good read, and another failure is not taken for this one.
+    assert_eq!(st(json!({ "usageStderr": verify })), AttemptStatus::Ok);
+    assert!(matches!(
+        agy_status(
+            json!({ "usageRaw": "", "usageStderr": "boom", "usageExit": 1 }),
+            t
+        ),
+        Err(aq_providers::ReadError::Provider(_))
+    ));
     assert_eq!(
         st(json!({ "usage": { "status": "FAILED", "command": {} } })),
         AttemptStatus::Error

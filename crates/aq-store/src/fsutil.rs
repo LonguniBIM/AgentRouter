@@ -7,6 +7,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use std::time::{Duration, Instant};
 use windows::Win32::Storage::FileSystem::{
     MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
@@ -107,7 +108,30 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         f.write_all(bytes)?;
         f.sync_all()?;
     }
-    move_replace(&tmp, path)
+    move_replace_retry(&tmp, path)
+}
+
+/// How long [`atomic_write`] waits for another program to close the file. Well below
+/// [`crate::lock::ADMISSION_WAIT`]: a journal is written under the exclusive admission lock.
+pub const REPLACE_WAIT: Duration = Duration::from_millis(500);
+
+/// [`move_replace`], tried again for up to [`REPLACE_WAIT`] while another program (a virus
+/// scanner, a backup, an indexer) has `to` open. Until it succeeds `to` keeps its old content.
+fn move_replace_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let end = Instant::now() + REPLACE_WAIT;
+    loop {
+        match move_replace(from, to) {
+            Err(e) if held_open(&e) && Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// `ERROR_ACCESS_DENIED` and `ERROR_SHARING_VIOLATION`: what a rename over an open file returns.
+fn held_open(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5 | 32))
 }
 
 /// Copy `src` to `dst`, flushing the copy to disk.
@@ -167,9 +191,52 @@ pub fn utc_stamp(epoch: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn utc_stamp_known_values() {
-        assert_eq!(super::utc_stamp(0), "19700101T000000Z");
-        assert_eq!(super::utc_stamp(1_798_027_200), "20261223T120000Z");
+        assert_eq!(utc_stamp(0), "19700101T000000Z");
+        assert_eq!(utc_stamp(1_798_027_200), "20261223T120000Z");
+    }
+
+    /// Another program has the file open for a moment, or for good.
+    #[test]
+    fn atomic_write_waits_for_a_file_that_is_open_elsewhere() {
+        let p = std::env::temp_dir().join(format!("aq-fsutil-{}.json", std::process::id()));
+        std::fs::write(&p, b"old").unwrap();
+
+        let held = File::open(&p).unwrap();
+        assert!(
+            held_open(&move_replace_probe(&p)),
+            "an open file is refused"
+        );
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        });
+        atomic_write(&p, b"new").unwrap();
+        t.join().unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"new");
+
+        let held = File::open(&p).unwrap();
+        let began = Instant::now();
+        let e = atomic_write(&p, b"never").unwrap_err();
+        assert!(held_open(&e), "{e}");
+        assert!(began.elapsed() >= REPLACE_WAIT);
+        assert_eq!(std::fs::read(&p).unwrap(), b"new", "the old content stays");
+        drop(held);
+        for f in [
+            p.clone(),
+            p.with_extension("json.tmp"),
+            p.with_extension("probe"),
+        ] {
+            std::fs::remove_file(f).unwrap();
+        }
+    }
+
+    fn move_replace_probe(to: &Path) -> std::io::Error {
+        let from = to.with_extension("probe");
+        std::fs::write(&from, b"x").unwrap();
+        move_replace(&from, to).unwrap_err()
     }
 }
