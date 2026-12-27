@@ -2,6 +2,9 @@
 //! - `1`: print a JSON line `{argv, rawTail, codexHome, envDigest}`, then every byte of stdin, on
 //!   stdout; write fixed bytes (not UTF-8) to stderr; exit with `FAKE_CODEX_EXIT` (default 0).
 //! - `args`: the same without reading stdin (for shells where stdin is a console, V6a).
+//! - `steps`: print `ready` and use nothing yet. Each line on stdin is a step: `use` reads
+//!   `login.txt` in `CODEX_HOME`, writes, renames and creates files there, and prints what it
+//!   read (or `error …`). At the end of stdin, exit with `FAKE_CODEX_EXIT` (T60).
 //! - `ctrl`: print `ready`, then wait up to 30 s for Ctrl+C or Ctrl+Break and exit 130.
 //!
 //! Comparing a direct run with a run through the shim proves byte-identical arguments, stdin,
@@ -76,6 +79,16 @@ pub fn run(mode: &str) -> ! {
         std::thread::sleep(std::time::Duration::from_secs(30));
         std::process::exit(3);
     }
+    if mode == "steps" {
+        println!("ready");
+        for _ in std::io::stdin().lines() {
+            match use_home() {
+                Ok(login) => println!("{login}"),
+                Err(e) => println!("error {e}"),
+            }
+        }
+        std::process::exit(exit_code());
+    }
     let argv: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
@@ -96,9 +109,29 @@ pub fn run(mode: &str) -> ! {
     }
     let _ = out.flush();
     let _ = std::io::stderr().write_all(STDERR_BYTES);
-    let code = std::env::var("FAKE_CODEX_EXIT")
+    std::process::exit(exit_code());
+}
+
+fn exit_code() -> i32 {
+    std::env::var("FAKE_CODEX_EXIT")
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
-        .unwrap_or(0);
-    std::process::exit(code);
+        .unwrap_or(0)
+}
+
+/// What a CLI does with its folder: read the login, replace it by a rename, and use a sub-folder.
+fn use_home() -> std::io::Result<String> {
+    let home = std::path::PathBuf::from(
+        std::env::var_os("CODEX_HOME").ok_or(std::io::ErrorKind::NotFound)?,
+    );
+    let login = home.join("login.txt");
+    let text = std::fs::read_to_string(&login)?;
+    let part = home.join("login.tmp");
+    std::fs::write(&part, &text)?;
+    std::fs::rename(&part, &login)?;
+    let dir = home.join("sessions");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("one"), b"1")?;
+    std::fs::remove_dir_all(&dir)?;
+    Ok(text)
 }

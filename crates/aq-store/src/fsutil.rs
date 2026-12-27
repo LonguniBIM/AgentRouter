@@ -33,6 +33,25 @@ pub fn move_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     .map_err(|e| std::io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
 }
 
+/// A handle on the directory `dir` that restricts nobody. While it is open, Windows refuses to
+/// rename the folders above it: the lease of a running `codex` (SPEC 5.12 §4.3).
+pub fn hold_dir(dir: &Path) -> std::io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE, FILE_SHARE_READ,
+        FILE_SHARE_WRITE,
+    };
+    let f = std::fs::OpenOptions::new()
+        .access_mode(FILE_LIST_DIRECTORY.0)
+        .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+        .open(dir)?;
+    if !f.metadata()?.is_dir() {
+        return Err(std::io::ErrorKind::NotADirectory.into());
+    }
+    Ok(f)
+}
+
 /// Rename `from` to `to`, write-through, and fail if `to` exists: nothing is replaced.
 pub fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
     let (a, b) = (wide(from), wide(to));

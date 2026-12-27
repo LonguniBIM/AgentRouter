@@ -12,7 +12,9 @@
 //!    A file that cannot be read means pass-through (D65).
 //! 5. **Config copy** into the generation directory; on failure the existing copy, with none →
 //!    pass-through.
-//! 6. **Spawn** (with `CODEX_HOME` = the generation directory, or unchanged), **then** release
+//! 6. **Lease** (§4.3): a handle on the generation directory, held until the child has ended, so
+//!    a deletion cannot take the login from it. It cannot be opened → pass-through.
+//! 7. **Spawn** (with `CODEX_HOME` = the generation directory, or unchanged), **then** release
 //!    the admission lock, then wait. The exit code is the child's.
 //!
 //! The shim never writes `state.db` or anything else in the data root.
@@ -22,9 +24,11 @@ use crate::{config_copy, resolve};
 use aq_core::freshness::BinaryId;
 use aq_core::shim::PassReason;
 use aq_store::admission::{Admission, Refusal};
+use aq_store::fsutil::hold_dir;
 use aq_store::lock::ADMISSION_WAIT;
 use aq_store::store::{Access, ReadOnlyReason};
 use aq_store::{BUILD_SCHEMA, DataRoot, Store};
+use std::fs::File;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -61,6 +65,7 @@ pub enum Why {
     SnapshotFailed,
     Contract(PassReason),
     ConfigCopyFailed,
+    LeaseFailed,
     Target,
 }
 
@@ -169,14 +174,15 @@ fn pass(real: &Path, why: Why) -> Plan {
     }
 }
 
-/// Steps 1–6 up to the spawn. `spawn` runs while the admission lock is still held; its result is
-/// returned after the lock is released.
+/// Steps 1–7 up to the spawn. `spawn` runs while the admission lock is still held; its result is
+/// returned after the lock is released, with the lease of a target. The caller keeps the lease
+/// until the child has ended.
 pub fn decide_and_spawn<T>(
     ctx: &Context,
     now: i64,
     hooks: &dyn Hooks,
     spawn: impl FnOnce(&Plan) -> T,
-) -> Result<(Plan, T), LaunchError> {
+) -> Result<(Plan, T, Option<File>), LaunchError> {
     let root = ctx.root.as_deref();
     let real = root
         .and_then(resolve::stored_real_codex)
@@ -184,24 +190,24 @@ pub fn decide_and_spawn<T>(
     if ctx.codex_home_set {
         let plan = pass(&real, Why::CodexHomeSet);
         let t = spawn(&plan);
-        return Ok((plan, t));
+        return Ok((plan, t, None));
     }
     if ctx.bypass {
         let plan = pass(&real, Why::Bypass);
         let t = spawn(&plan);
-        return Ok((plan, t));
+        return Ok((plan, t, None));
     }
     let Some(root) = root.and_then(|r| DataRoot::new(r).ok()) else {
         let plan = pass(&real, Why::NoState);
         let t = spawn(&plan);
-        return Ok((plan, t));
+        return Ok((plan, t, None));
     };
     let store = match Store::open_reader_within(&root, BUILD_SCHEMA, OPEN_WAIT) {
         Ok(s) => s,
         Err(_) => {
             let plan = pass(&real, Why::NoState);
             let t = spawn(&plan);
-            return Ok((plan, t));
+            return Ok((plan, t, None));
         }
     };
     // Another major, or a state whose update was not activated (§6.7).
@@ -213,7 +219,7 @@ pub fn decide_and_spawn<T>(
         drop(store);
         let plan = pass(&real, Why::OtherMajor);
         let t = spawn(&plan);
-        return Ok((plan, t));
+        return Ok((plan, t, None));
     }
     let admission = match Admission::enter(&root, ADMISSION_WAIT) {
         Ok(a) => a,
@@ -221,10 +227,11 @@ pub fn decide_and_spawn<T>(
             drop(store);
             let plan = pass(&real, Why::Admission(refusal_code(&r)));
             let t = spawn(&plan);
-            return Ok((plan, t));
+            return Ok((plan, t, None));
         }
     };
     hooks.admitted();
+    let mut lease = None;
     let matrix = ctx.effective_matrix(&root);
     let plan = match store.shim_snapshot(|| hooks.in_snapshot()) {
         Err(_) => pass(&real, Why::SnapshotFailed),
@@ -239,10 +246,16 @@ pub fn decide_and_spawn<T>(
                     match root.managed_generation_dir("codex", &t.account_ref, t.generation) {
                         Err(_) => pass(&real, Why::Contract(PassReason::GenerationMissing)),
                         Ok(dir) => match config_copy::prepare(ctx.default_home.as_deref(), &dir) {
-                            Ok(()) => Plan {
-                                real: real.clone(),
-                                codex_home: Some(dir),
-                                why: Why::Target,
+                            Ok(()) => match hold_dir(&dir) {
+                                Ok(h) => {
+                                    lease = Some(h);
+                                    Plan {
+                                        real: real.clone(),
+                                        codex_home: Some(dir),
+                                        why: Why::Target,
+                                    }
+                                }
+                                Err(_) => pass(&real, Why::LeaseFailed),
                             },
                             Err(_) => pass(&real, Why::ConfigCopyFailed),
                         },
@@ -256,7 +269,7 @@ pub fn decide_and_spawn<T>(
     let t = spawn(&plan);
     // §4.3 launch decision point: the lock is released only after the child was spawned.
     drop(admission);
-    Ok((plan, t))
+    Ok((plan, t, lease))
 }
 
 fn refusal_code(r: &Refusal) -> String {
@@ -293,13 +306,17 @@ pub fn run(ctx: &Context, tail: &[u16], hooks: &dyn Hooks) -> i32 {
             eprintln!("aq: the real codex was not found; enable the shim again in AI Quota");
             EXIT_NOT_STARTED
         }
-        Err(LaunchError::Spawn(_)) | Ok((_, Err(_))) => {
+        Err(LaunchError::Spawn(_)) | Ok((_, Err(_), _)) => {
             eprintln!("aq: the real codex could not be started");
             EXIT_NOT_STARTED
         }
-        Ok((_, Ok(mut child))) => match child.wait() {
-            Ok(status) => status.code().unwrap_or(1),
-            Err(_) => 1,
-        },
+        Ok((_, Ok(mut child), lease)) => {
+            let code = match child.wait() {
+                Ok(status) => status.code().unwrap_or(1),
+                Err(_) => 1,
+            };
+            drop(lease); // held until here
+            code
+        }
     }
 }
