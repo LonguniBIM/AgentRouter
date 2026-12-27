@@ -1,6 +1,6 @@
 # M5b · Delete an account (v0.2.1) — test report (2026-12-27)
 
-**Scope.** PLAN 5.12 §2, row M5b, against SPEC 5.12 (`ED333A45…EC88`) and PLAN 5.12 (`219108E1…2FE5`). Both are unchanged by this work. Branch `claude/m5b-delete-account-0d6cf2`. Everything ran on fakes in temporary data roots, except the read-only check at the end, which the Owner asked for. No real account, registered folder, real data root, installed app or User PATH was touched, and no quota was used.
+**Scope.** PLAN 5.12 §2, row M5b, against SPEC 5.12 (`ED333A45…EC88`) and PLAN 5.12 (`219108E1…2FE5`). Both are unchanged by this work. Branch `claude/m5b-delete-account-0d6cf2`. Everything ran on fakes in temporary data roots, except the checks with the real CLIs at the end, which the Owner asked for. No real account, registered folder, real data root, installed app or User PATH was touched, and no quota was used.
 
 **Result.** T58–T62, T40 and T47 pass, and T24, T25, T46, T48, T51, T53 and T57 still pass. **Packaged T62: PASS**, with the shipped v0.2.0 and v0.2.1 programs. `scripts/check.ps1` exits 0. No loss was seen other than the documented limit of SPEC §6.7 *Rollback*. The release itself is not done; each step of it waits for the Owner (D76).
 
@@ -112,8 +112,19 @@ No SPEC text was changed. Where it leaves room, the careful reading was taken:
 | `cargo deny check` | advisories, bans, licenses and sources ok |
 | PLAN §7.4, read-only, packaged `aq.exe` in a new empty data root, default logins only | PASS. `codex-cli 0.179.0` and `agy 1.6.4`: `read --refresh` exit 0 in 7.9 s, three units, all fresh, `cliSupported` true. `pick codex` exit 3 (a default login is not a candidate), `plan` exit 0. Schema 1.1, no account row, no login folder, no action; no e-mail or token in the log. No prompt, wake, reset, login or logout |
 
+### A real managed Codex account (Owner, 2026-12-27)
+
+In a new temporary data root, with the packaged window and `codex-cli 0.179.0`, the Owner signed in to a Codex account with *Add…* and then deleted it with *Delete…*. Checked from the Owner's two screenshots and, read-only, on the disk:
+
+- The card was read (5h and weekly values) before the deletion. The dialog named the account by name and label with the masked address, said what goes and stays, and had the focus on **Cancel**.
+- "Account deleted"; the card is gone. `profiles\codex\` is empty: no login folder, no `.deleting-` or `.purging-` folder.
+- The row is `deleted:<id>:<h>:<n>`, hidden, with only the label left. No generation, opt-in, published state or sample of the account; its wake gate stays (SPEC §5.10). One log row, `account.delete` / `deleted`, without an address. `integrity_check` ok, schema 1.1.
+- Afterwards the default Codex login and both Antigravity groups are read again: fresh, attempt ok.
+
+**PASS.** One observation: right after the window was closed, the old bytes of the address were still in `state.db-wal`, as SQLite leaves them. They were gone from both files after the next `aq read --refresh`. The SPEC does not promise that deleted text is overwritten on the disk; no login was in it.
+
 ## Not verified
 
 - **Power loss.** Every stop is a killed process. That what Windows reports as written survives a power loss was not tested.
-- **A managed or registered account with the real CLIs**, and so a real deletion: it needs an interactive sign-in by the Owner. "In use" was tested with fakes and with files held open by the test.
+- A managed Antigravity account and a registered folder with the real CLIs. "In use" was tested with fakes and with files held open by the test.
 - A program that only remembers the path of a login folder is not seen; the dialog and the release notes say so.
