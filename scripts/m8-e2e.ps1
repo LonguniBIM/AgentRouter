@@ -5,10 +5,14 @@
 # Every test uses its own temporary data root; nothing touches %LOCALAPPDATA%\AI-Quota,
 # ~/.codex or the real USERPROFILE. Output: target\m8\*.log.
 #
-# The v0.2.0 -> v0.2.1 upgrade tests need the v0.2.0 package (the released zip extracted): pass its folder as -PreviousRelease. Without it they are skipped.
+# T62 (m5b_release, and m5b_takeover with both drivers) and the v0.2.0 -> v0.2.1 upgrade tests
+# need the v0.2.0 package (the released zip extracted) as -PreviousRelease, and the
+# aq-e2e-driver.exe built from the source of v0.2.0 as -PreviousDriver. Without both, T62 is
+# skipped, and a release needs it (PLAN 5.12 section 7).
 param(
     [switch]$SkipPackage,     # reuse dist\ and target\package as they are
-    [string]$PreviousRelease  # folder of the v0.2.0 package
+    [string]$PreviousRelease, # folder of the v0.2.0 package
+    [string]$PreviousDriver   # aq-e2e-driver.exe built from v0.2.0
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -28,6 +32,12 @@ if ($PreviousRelease) {
     Write-Warning 'No -PreviousRelease: the v0.2.0 -> v0.2.1 upgrade tests are skipped.'
     $skip = @('--skip', 't48_release_upgrade_from_the_v0_2_0_package')
 }
+$t62 = $PreviousRelease -and $PreviousDriver
+if ($t62) {
+    $env:AQ_PREVIOUS_DRIVER = (Resolve-Path $PreviousDriver).Path
+} else {
+    Write-Warning 'No -PreviousRelease with -PreviousDriver: T62 on the package is skipped.'
+}
 $logs = Join-Path $repo 'target\m8'
 New-Item -ItemType Directory -Force $logs | Out-Null
 $failed = 0
@@ -40,7 +50,13 @@ try {
     cargo test -p aq-cli --test m8_release -- --ignored --test-threads=1 --nocapture @skip 2>&1 |
         Tee-Object (Join-Path $logs 'release-e2e.log')
     if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
+    # T58 needs v0.2.0 too: it deletes an account that v0.2.0 made.
+    if ($t62) {
+        cargo test -p aq-cli --test m5b_release -- --ignored --test-threads=1 --nocapture 2>&1 |
+            Tee-Object (Join-Path $logs 'm5b-release-e2e.log')
+        if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
+    }
 } finally {
-    Remove-Item Env:AQ_RELEASE_DIR, Env:AQ_E2E_DRIVER, Env:AQ_PREVIOUS_RELEASE_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:AQ_RELEASE_DIR, Env:AQ_E2E_DRIVER, Env:AQ_PREVIOUS_RELEASE_DIR, Env:AQ_PREVIOUS_DRIVER -ErrorAction SilentlyContinue
 }
 exit $failed

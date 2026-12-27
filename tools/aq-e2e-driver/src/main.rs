@@ -116,6 +116,7 @@ fn err_doc(e: &Error) -> Value {
         e if e.is_storage_full() => "storage_full",
         Error::Journal(_) => "journal",
         Error::ReadOnly(_) => "read_only",
+        Error::Refused(_) => "refused",
         _ => "other",
     };
     json!({ "err": kind, "msg": e.to_string() })

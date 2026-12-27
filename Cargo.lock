@@ -212,6 +212,8 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "uuid",
+ "windows",
 ]
 
 [[package]]

@@ -1,8 +1,23 @@
-# AI Quota 0.2.0 — release notes
+# AI Quota 0.2.1 — release notes
 
-AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. From v0.2 it can also route `codex` to the account with the most quota left, and start an idle quota window early (wake). Design: SPEC and PLAN 5.11 (amendments A1–A10).
+AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. From v0.2 it can also route `codex` to the account with the most quota left, and start an idle quota window early (wake). Design: SPEC and PLAN 5.12 (amendments A1–A11).
 
-## New in v0.2
+**Read before you upgrade: there is no way back from 0.2.1 to 0.2.0 or older.** See [Rollback](#rollback).
+
+## New in v0.2.1
+
+- **Delete an account.** *Delete…* (an account whose login AI Quota keeps) or *Remove from list…* (a folder you registered) is last in the card menu, and in Manage for hidden accounts too. A dialog says what goes and what stays, with **Cancel** as the default. It cannot be undone.
+  - *Delete…* deletes the login folder of that account with every login in it, and its name, settings and history in AI Quota. It does not sign you out at the provider.
+  - *Remove from list…* never opens, changes or deletes your folder.
+  - The login folder is deleted only if AI Quota can prove that it belongs to this account. If it cannot, the folder stays and Manage lists it; the dialog says so first. For an account from an older version the proof is made by its first successful read in 0.2.1.
+  - **Close the `codex` and `agy` sessions of that account first.** AI Quota refuses while a program has a file or folder of the login open, and while a `codex` that it started is running. It cannot see a program that only remembers the folder; that program loses its login.
+  - An account with an open or unresolved wake or reset request cannot be deleted. The `Desktop` card cannot be deleted. There is no `aq` command for it.
+  - If a program or a power loss interrupts the deletion, the next start of the window finishes it or puts the folder back. What cannot be finished is listed in Manage as *Cleanup pending*.
+  - Delete and add an account again, and its wake pause is still there: a deletion is not a way around it.
+- **Login folders are never mixed up.** New accounts get an id with a random part, so an account never finds the folder of an earlier one. Folders that no account uses are kept and listed in Manage. Nothing deletes them for you.
+- **State recovery** no longer binds a card to a login folder that it cannot prove is that account's. If a saved copy of the old database goes missing during a recovery, you can put it back, or go on without the lost state.
+
+## New in v0.2.0
 
 - **Accounts.** Add account for Antigravity too, on an isolation-verified `agy` (1.6.3 or 1.6.4). Re-login for both providers: a new login is kept only if it is the same account. Hide (with a confirmation) and restore, and a full Manage window from the tab row.
 - **The `codex` shim.** The package ships `codex.exe`, installed as `bin\codex.exe`. It is **off** after install. Turn it on with the **Route `codex` through AI Quota** switch in Settings, or `aq shim enable`; this adds `%LOCALAPPDATA%\AI-Quota\bin` to your User PATH, and touches no other entry. Every `codex` you start then runs with the account AI Quota picked, or as itself when there is no pick. `aq shim disable` takes the entry out again; `aq shim status` says where things stand.
@@ -34,15 +49,19 @@ Not in v0.2: reset (v0.3).
 
 The package holds no profiles, credentials, session copies or fixtures.
 
-## Install and upgrade from v0.1
+## Install and upgrade
 
 Extract the zip, then double-click **`install.cmd`** in the extracted folder. It:
 1. checks every file against `SHA256SUMS`;
-2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.0\`;
-3. runs that copy's `aq.exe activate 0.2.0` (the activation procedure, SPEC §6.7);
+2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.1\`;
+3. runs that copy's `aq.exe activate 0.2.1` (the activation procedure, SPEC §6.7);
 4. adds an **AI Quota** shortcut to the Start Menu, pointing at `%LOCALAPPDATA%\AI-Quota\bin\aq-gui.exe`, and opens the window.
 
-The same steps upgrade a v0.1.0 install: your accounts, logins and settings are kept. After the activation automation stays suspended until you turn an opt-in on (auto-switch or wake).
+The same steps upgrade a v0.1.0 or v0.2.0 install: your accounts, logins and settings are kept. After the activation automation stays suspended until you turn an opt-in on (auto-switch or wake).
+
+After the upgrade, **delete the older folders under `%LOCALAPPDATA%\AI-Quota\versions\`** (`0.1.0`, `0.2.0`) and older extracted packages, so that no older window can be started by mistake.
+
+If an older version left a **state recovery** unfinished, finish it with 0.2.1: open the window and choose *Rebuild from the saved copies*. Do not start the older version again.
 
 Running `install.cmd` again is harmless. **It does not change `PATH`**: the shim stays off until you turn it on. If it stops, the window stays open with the reason:
 - exit 2: a file does not match `SHA256SUMS`; download the package again;
@@ -62,14 +81,22 @@ It **keeps** your data in `%LOCALAPPDATA%\AI-Quota`: `state.db`, `settings.json`
 
 ## Rollback
 
-Rollback is the same activation procedure towards an older version. To go back to v0.1.0, **first turn the shim off** (the Settings switch, or `aq shim disable`), then run `%LOCALAPPDATA%\AI-Quota\versions\0.2.0\aq.exe activate 0.1.0`. Within schema major 1 no restore is needed and no data is lost; v0.1.0 has no shim, so `bin\` then holds no `codex.exe`. Towards an older major the older build opens the state read-only. State-loss recovery is a separate flow, offered by the window.
+**There is no way back to v0.2.0 or older.** The state of 0.2.1 (schema 1.1) can only be read by them, and `aq activate` of any older version exits 7 and changes nothing. A fault in 0.2.1 is fixed by a later version.
 
-Run a rollback with the `aq.exe` of the version you are leaving. If a later minor raised the writer minor, the older build can only read the state: its own `aq activate` exits 7 and changes nothing.
+If you start an older `aq-gui.exe` directly, it shows an error or a read-only board, and reads, adds and deletes nothing. **One case is dangerous:** if both `activation.json` and `state.db` are lost, and you then choose *Start empty* in the old window, **that old version deletes your login folders**. This is why the older folders under `versions\` should be deleted. If you see "State recovery required", check first that the window is 0.2.1 or later (`bin\VERSION`, or start it from the Start Menu).
+
+From 0.2.1 on, going to another version of the same major is the same activation procedure: no restore, no data loss, and 0.2.1 is the oldest target. State-loss recovery is a separate flow, offered by the window.
 
 ## Where the data is
 
 `%LOCALAPPDATA%\AI-Quota`: `state.db`, `settings.json`, `capability-overrides.json` (local rows that can only turn capabilities off), `backups\`, `recovery\<id>\` (evidence of a recovery, never deleted automatically), `profiles\` (managed logins; only your Windows user can open it), `versions\`, `bin\`.
 
+## Known limits
+
+- A program that only knows the path of a login folder, and has nothing open in it, does not prevent a deletion.
+- A power loss was not tested.
+- A managed or registered Codex account was not part of the read-only check against the real CLIs.
+
 ## Release checks (M8)
 
-On the release package, with fake CLIs and temporary data roots: T15, T23–T25, T36, T44, T48 (including an upgrade from the v0.1.0 package and back), T51, T53 (end to end, with real process kills) and T57 pass. V3, V4, V5, V6a (on the real User PATH) and V6b passed on 25 Dec 2026. Details: `docs/review/evidence/M8-v0.2-release-report.md` in the source repository.
+On the release package, with fake CLIs and temporary data roots: T23–T25, T36, T48, T51, T53 (end to end, with real process kills), T57, and T62: the upgrade from the real v0.2.0 programs, what they can and cannot do afterwards, and the takeover of a recovery that they left unfinished. Details: `docs/review/evidence/M5b-delete-account-report.md` in the source repository.

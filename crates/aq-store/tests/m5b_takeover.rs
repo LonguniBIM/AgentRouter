@@ -1,6 +1,7 @@
 //! T62 (store part, on fakes) — a recovery or an activation that a build before v0.2.1 left
 //! pending, and evidence that is lost (SPEC 5.12 §6.7). The runs with the real v0.2.0 programs
-//! are the packaged part of T62.
+//! are the packaged part of T62 (`aq-cli/tests/m5b_release.rs`). With `AQ_PREVIOUS_DRIVER`, the
+//! driver built from v0.2.0, that code makes every old recovery and upgrade of this file too.
 
 mod common;
 
@@ -124,14 +125,28 @@ fn age_journal(root: &DataRoot) {
     .unwrap();
 }
 
-/// A recovery of the older build, stopped at `point`. Its promoted database has the schema of
-/// that build, and before R9 the journal knows the hash.
+/// A recovery of the older build, stopped at `point`: by the real v0.2.0 code, or imitated. Its
+/// promoted database has the schema of that build, and before R9 the journal knows the hash.
 fn old_recovery_at(root: &DataRoot, point: &str, branch: Branch) {
     Journal::new_recovery(EPOCH, ID, NOW)
         .publish(root, Duration::from_secs(1))
         .unwrap();
     let ch = Choose(branch);
     let h = FailAt::new(point, Fault::Crash);
+    if let Some(exe) = e2e::old_driver() {
+        age_journal(root);
+        let request = serde_json::json!({ "op": "recover", "root": root.path(),
+            "owner": EPOCH, "now": NOW, "writerWaitMs": 2000 });
+        let choose = |c: &serde_json::Value| {
+            let class = serde_json::from_value(c["classification"].clone()).unwrap();
+            let backups: Vec<String> = serde_json::from_value(c["backups"].clone()).unwrap();
+            serde_json::to_value(ch.choose(class, &backups)).unwrap()
+        };
+        let e = e2e::old_run(&exe, request, &h, &choose).unwrap_err();
+        assert!(matches!(e, Error::Injected(_)), "v0.2.0 at {point}: {e}");
+        assert!(journal(root).is_old_format());
+        return;
+    }
     let e = e2e::recovery_run(root, EPOCH, NOW, &Env::new(&h, &ch)).unwrap_err();
     assert!(matches!(e, Error::Injected(_)), "{point}: {e}");
     age_journal(root);
@@ -919,6 +934,18 @@ fn t62_upgrade_stopped_at_every_point() {
     each(&cases, |(p, old)| {
         let r = setup_1_0();
         let h = FailAt::new(p, Fault::Crash);
+        // The same stop in an upgrade that the v0.2.0 `aq.exe` runs: its own code.
+        if let (true, Some(exe)) = (*old, e2e::old_driver()) {
+            let request = serde_json::json!({ "op": "activate", "root": r.root.path(),
+                "owner": EPOCH + 3, "now": NOW, "from": "0.2.0", "to": own,
+                "targetSchema": [1, 0], "quiesceWaitMs": 300 });
+            // It has fewer steps than this build, so it can also report `done`.
+            let _ = e2e::old_run(&exe, request, &h, &|_| serde_json::Value::Null);
+            assert!(journal(&r.root).is_old_format(), "{p}");
+            assert_eq!(activate(&r.root, own, &FailAt::none()).unwrap(), 0, "{p}");
+            assert_upgraded(&r, p);
+            return;
+        }
         assert!(activate(&r.root, own, &h).is_err(), "{p}");
         let word: serde_json::Value =
             serde_json::from_slice(&std::fs::read(r.root.activation_json()).unwrap()).unwrap();

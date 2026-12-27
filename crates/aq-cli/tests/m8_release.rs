@@ -10,104 +10,21 @@
 //! `%LOCALAPPDATA%\AI-Quota`, `~/.codex` or the real `USERPROFILE`. Every kill here is a real
 //! `TerminateProcess` of a separate process.
 
+mod release;
+
 use aq_app::testkit::*;
-use aq_store::journal::{Journal, JournalState, Step};
+use aq_store::journal::{JournalState, Step};
 use aq_store::lock::{AdmissionLock, WriterLock};
 use aq_store::{DataRoot, Store};
+use release::*;
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const RELEASE: &str = "M8 end to end on the release package: scripts/m8-e2e.ps1";
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-fn release_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("AQ_RELEASE_DIR").expect("AQ_RELEASE_DIR: the package folder"))
-}
-
-fn driver_exe() -> PathBuf {
-    PathBuf::from(std::env::var_os("AQ_E2E_DRIVER").expect("AQ_E2E_DRIVER"))
-}
-
-struct Out {
-    code: i32,
-    stdout: String,
-    stderr: String,
-}
-
-impl Out {
-    fn json(&self) -> Value {
-        assert_eq!(self.code, 0, "{} {}", self.stdout, self.stderr);
-        serde_json::from_str(&self.stdout).unwrap()
-    }
-    /// Nothing on stdout, one JSON error document on stderr (§6.5).
-    fn error(&self, code: i32) {
-        assert_eq!(self.code, code, "{} {}", self.stdout, self.stderr);
-        assert_eq!(self.stdout, "");
-        let v: Value = serde_json::from_str(self.stderr.trim()).unwrap();
-        assert_eq!(v["schemaVersion"], 1);
-    }
-}
-
-fn run(exe: &Path, lab: &Lab, args: &[&str], cwd: Option<&Path>) -> Out {
-    let mut c = Command::new(exe);
-    c.args(args).envs(lab.env());
-    if let Some(d) = cwd {
-        c.current_dir(d);
-    }
-    let o = c.output().unwrap();
-    Out {
-        code: o.status.code().unwrap(),
-        stdout: String::from_utf8(o.stdout).unwrap(),
-        stderr: String::from_utf8(o.stderr).unwrap(),
-    }
-}
-
-/// The shipped `aq.exe` from the package.
-fn aq(lab: &Lab, args: &[&str]) -> Out {
-    run(&release_dir().join("aq.exe"), lab, args, None)
-}
-
-/// The shipped `aq.exe` as installed under `versions\<v>\`.
-fn aq_of(lab: &Lab, v: &str, args: &[&str]) -> Out {
-    run(
-        &lab.cfg.root.versions_dir().join(v).join("aq.exe"),
-        lab,
-        args,
-        None,
-    )
-}
-
-/// Installs the package as `versions\<v>\` (a copy, as the release notes say).
-fn install(lab: &Lab, v: &str) {
-    let dir = lab.cfg.root.versions_dir().join(v);
-    std::fs::create_dir_all(&dir).unwrap();
-    for e in std::fs::read_dir(release_dir()).unwrap() {
-        let p = e.unwrap().path();
-        std::fs::copy(&p, dir.join(p.file_name().unwrap())).unwrap();
-    }
-    std::fs::write(dir.join("VERSION"), v).unwrap();
-}
-
-fn bin_version(root: &DataRoot) -> Option<String> {
-    std::fs::read_to_string(root.bin_dir().join("VERSION")).ok()
-}
-
-fn journal(root: &DataRoot) -> Option<Journal> {
-    Journal::read(root).unwrap()
-}
-
-fn db(root: &DataRoot) -> Connection {
-    Connection::open_with_flags(root.state_db(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .unwrap()
-}
-
-fn q1<T: rusqlite::types::FromSql>(c: &Connection, sql: &str) -> T {
-    c.query_row(sql, [], |r| r.get(0)).unwrap()
-}
 
 /// Two managed Codex accounts with opt-ins on and a routing target; nothing published yet.
 fn seeded() -> Lab {
@@ -147,93 +64,6 @@ fn assert_suspended(root: &DataRoot) {
         0
     );
     assert_eq!(q1::<i64>(&c, "SELECT count(*) FROM shim_target"), 0);
-}
-
-fn wait_until(what: &str, secs: u64, mut f: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(secs);
-    while !f() {
-        assert!(Instant::now() < end, "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-/// A child this test started; killed if the test fails first.
-struct Proc(Child);
-impl Drop for Proc {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-// --- the release-built driver, held at a point ----------------------------------------------
-
-/// `aq-e2e-driver.exe` stopped at a numbered point, holding whatever it holds there.
-struct Held {
-    p: Proc,
-    stdin: ChildStdin,
-    out: BufReader<ChildStdout>,
-}
-
-impl Held {
-    /// Runs `request` and stops at the `n`th occurrence of `point` (answering R6 with `choice`).
-    fn start(request: Value, point: &str, choice: Value) -> Held {
-        let mut c = Command::new(driver_exe())
-            .arg(request.to_string())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let stdin = c.stdin.take().unwrap();
-        let out = BufReader::new(c.stdout.take().unwrap());
-        let mut h = Held {
-            p: Proc(c),
-            stdin,
-            out,
-        };
-        loop {
-            let v = h.next();
-            if v["at"] == point {
-                return h;
-            }
-            if v.get("choose").is_some() {
-                h.say(&choice);
-            } else if v.get("result").is_some() {
-                panic!("{point} not reached: {v}");
-            } else {
-                h.say(&json!("go"));
-            }
-        }
-    }
-    fn next(&mut self) -> Value {
-        let mut l = String::new();
-        assert!(self.out.read_line(&mut l).unwrap() > 0, "driver ended");
-        serde_json::from_str(&l).unwrap()
-    }
-    fn say(&mut self, v: &Value) {
-        writeln!(self.stdin, "{v}").unwrap();
-        self.stdin.flush().unwrap();
-    }
-    /// Lets it run to the end; returns its result.
-    fn finish(mut self, choice: Value) -> Value {
-        self.say(&json!("go"));
-        loop {
-            let v = self.next();
-            if let Some(r) = v.get("result") {
-                return r.clone();
-            }
-            if v.get("choose").is_some() {
-                self.say(&choice);
-            } else {
-                self.say(&json!("go"));
-            }
-        }
-    }
-    /// A crash: `TerminateProcess`, now.
-    fn kill(mut self) {
-        self.p.0.kill().unwrap();
-        self.p.0.wait().unwrap();
-    }
 }
 
 fn activation_request(root: &DataRoot, to: &str) -> Value {
@@ -1211,25 +1041,6 @@ fn t57_release_damaged_state_blocks_r7a_then_backup_only() {
 
 // --- Installer (install.cmd in the package) ------------------------------------------------
 
-/// Runs the package's `install.cmd` for `lab`'s data root, with no shortcut and no window.
-fn install_cmd(lab: &Lab, package: &Path) -> Out {
-    let o = Command::new("cmd")
-        .arg("/c")
-        .arg(package.join("install.cmd"))
-        .arg("-DataRoot")
-        .arg(lab.cfg.root.path())
-        .args(["-NoShortcut", "-NoLaunch"])
-        .envs(lab.env())
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    Out {
-        code: o.status.code().unwrap(),
-        stdout: String::from_utf8_lossy(&o.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&o.stderr).into_owned(),
-    }
-}
-
 /// T48 by the installer: `install.cmd` copies the package to `versions\<v>\` and runs the
 /// activation procedure with that copy's `aq.exe`. Running it again changes nothing; with the
 /// shipped window open from `bin\`, the activation asks the window to close and finishes.
@@ -1396,14 +1207,6 @@ fn t36_release_package_ships_the_shim_and_uninstall_keeps_the_user_path() {
         Registry::user_path().read().unwrap() == before,
         "uninstall changed the User PATH"
     );
-}
-
-/// The v0.2.0 package (`AQ_PREVIOUS_RELEASE_DIR`, the released zip extracted).
-fn previous_release_dir() -> PathBuf {
-    PathBuf::from(
-        std::env::var_os("AQ_PREVIOUS_RELEASE_DIR")
-            .expect("AQ_PREVIOUS_RELEASE_DIR: the v0.2.0 package folder"),
-    )
 }
 
 /// v0.2.1 over v0.2.0 (PLAN §7.5, D77): install the v0.2.0 package with its own `install.cmd`,
