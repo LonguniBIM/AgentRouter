@@ -204,6 +204,11 @@ impl Runtime {
         Ok(())
     }
 
+    /// The account was deleted. It has no claimed or dispatched row (D72).
+    pub(crate) fn wake_forget(&mut self, id: &str) {
+        self.wake.pending.retain(|k, _| k.0 != id);
+    }
+
     /// Whether the flow still waits for something in this process.
     pub fn wake_idle(&self) -> bool {
         self.wake.tasks.is_empty()

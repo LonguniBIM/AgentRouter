@@ -9,6 +9,7 @@ use aq_app::model::{LearnCache, Model, parse_provider};
 use aq_app::runtime::{Runtime, now_epoch};
 use aq_core::contract::{ACTIVATE_BLOCKED, ExitCode, stderr_bytes, stdout_bytes};
 use aq_core::model::Provider;
+use aq_store::hooks::NoHooks;
 use aq_store::journal::{Journal, JournalKind};
 use aq_store::lock::WriterLock;
 use aq_store::settings::Settings;
@@ -213,6 +214,8 @@ fn refresh(cfg: &Arc<Config>, provider: Option<Provider>) -> Result<(), Failure>
     };
     let rt =
         tokio::runtime::Runtime::new().map_err(|e| Failure(ExitCode::Internal, e.to_string()))?;
+    // §5.10: only the first row of the reconciliation. `aq` deletes no login folder (D74).
+    store.put_back_interrupted(&NoHooks).map_err(internal)?;
     let mut run = Runtime::new(cfg.clone(), store, settings(cfg)).map_err(internal)?;
     rt.block_on(run.refresh_once(provider)).map_err(internal)?;
     rt.block_on(run.shutdown());

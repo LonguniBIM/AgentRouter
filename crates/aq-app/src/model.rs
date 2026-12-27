@@ -8,6 +8,7 @@ use aq_core::learning::{self, Estimate, SamplePair};
 use aq_core::model::{Epoch, ProfileKind, Provider, ResetCredits, Restrictions, UnitView, Window};
 use aq_providers::capabilities::Cli;
 use aq_store::actions::GateRow;
+use aq_store::delete::LoginFolder;
 use aq_store::store::{AccountRow, Gates};
 use aq_store::unit_state::UnitRow;
 use aq_store::{Result, Store};
@@ -73,6 +74,9 @@ pub struct Unit {
     pub opted_in_wake: bool,
     /// The wake gate of a unit that can be woken (§5.6 W3).
     pub wake_gate: Option<GateRow>,
+    /// The login folder of a managed account: what a deletion would do with it, and whether an
+    /// interrupted one left it unusable (§5.10).
+    pub login_folder: LoginFolder,
 }
 
 impl Unit {
@@ -124,6 +128,10 @@ pub struct LearnCache {
 impl LearnCache {
     pub fn invalidate(&mut self, unit: &str, grp: &str) {
         self.pairs.remove(&(unit.to_string(), grp.to_string()));
+    }
+
+    pub fn forget(&mut self, unit: &str) {
+        self.pairs.retain(|k, _| k.0 != unit);
     }
 
     fn pairs(&mut self, store: &Store, unit: &str, grp: &str, now: Epoch) -> Vec<SamplePair> {
@@ -204,6 +212,7 @@ impl Model {
                 wake_gate: account
                     .filter(|a| a.kind == "managed" && grp == crate::wake::group(provider))
                     .and_then(|_| store.wake_gate(unit, grp).ok()),
+                login_folder: account.map_or(LoginFolder::NotManaged, |a| store.login_folder(a)),
                 info,
             });
             pooled.entry(provider).or_default().extend(p);

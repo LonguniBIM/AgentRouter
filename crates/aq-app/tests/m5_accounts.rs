@@ -817,6 +817,8 @@ fn t47_no_other_code_path_deletes_folders() {
     let want: BTreeMap<String, usize> = [
         ("crates/aq-app/src/accounts.rs", 1),
         ("crates/aq-providers/src/wake.rs", 1),
+        // The purge of a deleted account: `login`, then the emptied stage (T58).
+        ("crates/aq-store/src/delete.rs", 2),
         ("crates/aq-store/src/fsutil.rs", 2),
         ("crates/aq-store/src/junction.rs", 3),
         ("crates/aq-store/src/recovery.rs", 2),

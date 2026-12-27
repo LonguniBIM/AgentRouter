@@ -306,6 +306,7 @@ impl App {
                 && self.snap.flow == Flow::Idle
                 && c.kind == aq_core::model::ProfileKind::Managed
                 && (c.provider == Provider::Codex || self.snap.agy_isolated(&self.cfg)),
+            delete: writable && self.snap.flow == Flow::Idle,
             wake: writable && self.snap.wake_offered(c.provider),
         }
     }
@@ -362,6 +363,11 @@ impl App {
                         };
                     }
                     _ => self.backend.send(Cmd::SetWake(id.to_string(), on)),
+                }
+            }
+            Action::Delete => {
+                if let Some(d) = Dialog::delete(&self.snap.model, id) {
+                    self.dialog = d;
                 }
             }
             Action::Hide => {

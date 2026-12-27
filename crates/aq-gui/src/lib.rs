@@ -4,6 +4,7 @@
 pub mod app;
 mod card;
 mod dialogs;
+pub use dialogs::mask_email;
 pub mod local;
 pub mod shell;
 pub mod theme;

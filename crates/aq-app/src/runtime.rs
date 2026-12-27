@@ -373,6 +373,48 @@ impl Runtime {
         Ok(())
     }
 
+    /// §5.10 step 1: no new read of the account is scheduled, and the result of one in flight is
+    /// dropped. [`Runtime::release`] ends it.
+    pub fn hold(&mut self, id: &str) {
+        self.coord.hide(id);
+    }
+
+    pub fn reading(&self, id: &str) -> bool {
+        self.coord.in_flight(id).is_some()
+    }
+
+    /// The account was not deleted: it is read again.
+    pub fn release(&mut self, id: &str) -> Result<()> {
+        self.reload()?;
+        if self.store.account(id).is_ok_and(|a| !a.hidden) {
+            self.coord.unhide(id);
+            let reqs = self.coord.request_refresh(&[id], self.now());
+            self.start(reqs);
+        }
+        Ok(())
+    }
+
+    /// §5.10 step 5: the account leaves the scheduler and every view, the routing is decided
+    /// again if the target was this account, and the normal refresh starts.
+    pub fn account_deleted(&mut self, id: &str) -> Result<()> {
+        self.coord.remove_unit(id);
+        self.coord
+            .set_revision(self.store.gates()?.catalog_revision);
+        self.foreign.remove(id);
+        self.prev_idle.retain(|k, _| k.0 != id);
+        self.notes.retain(|n| n.key.0 != id);
+        self.wake_forget(id);
+        self.cache.forget(id);
+        self.reload()?;
+        // D71: a target on another account stays. It is stale until the reads publish, and a
+        // decision before them would clear it.
+        if self.store.shim_target()?.is_none() {
+            self.route(self.now())?;
+        }
+        self.refresh_all(None);
+        Ok(())
+    }
+
     pub fn set_settings(&mut self, s: Settings) {
         self.settings = s;
         self.recadence();

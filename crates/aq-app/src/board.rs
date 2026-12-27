@@ -10,6 +10,7 @@ use aq_core::model::{Epoch, FieldState, ProfileKind, Provider, Settings, UnitVie
 use aq_core::ranking::{self, Recommendation};
 use aq_core::runway::Runway;
 use aq_core::wake::{SuspendReason, suspend_text};
+use aq_store::delete::LoginFolder;
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -321,7 +322,21 @@ fn stale_text(r: &StaleReason) -> String {
     }
 }
 
+/// What an interrupted deletion left of the login folder of `u` (§5.10); nothing reads it then.
+pub fn folder_text(u: &Unit) -> Option<&'static str> {
+    match u.login_folder {
+        LoginFolder::PartlyDeleted => Some("Not signed in: its login folder was partly deleted"),
+        LoginFolder::Staged(_) => {
+            Some("Its login folder could not be put back. The next start of AI Quota tries again")
+        }
+        _ => None,
+    }
+}
+
 fn status(view: &UnitView, stale: Option<&StaleReason>, u: &Unit, s: &Settings) -> (String, Tone) {
+    if let Some(t) = folder_text(u) {
+        return (t.into(), Tone::Bad);
+    }
     if let Some(r) = stale {
         return match (r, u.attempt_status()) {
             (StaleReason::MissingField(_), Some(a)) if a != AttemptStatus::Ok => {

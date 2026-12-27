@@ -118,7 +118,8 @@ fn t56_relogin_dialog_and_link_as_text() {
 }
 
 /// T18 (window): Manage opens from the tab row, lists every account with Hide or Restore and, for
-/// managed ones, Re-login; old generations are shown for information only, with no delete.
+/// managed ones, Re-login; old generations are shown for information only, with no delete of their
+/// own (deleting an account is T58).
 #[test]
 fn t18_manage_window_from_the_tab_row() {
     let (mut h, b) = fixture_with(normal(), 1.0, |s| {
@@ -140,7 +141,7 @@ fn t18_manage_window_from_the_tab_row() {
         h.query_by_label_contains("2 older login folders kept, 3 KB")
             .is_some()
     );
-    assert!(h.query_by_label_contains("Delete").is_none());
+    assert!(h.query_by_label_contains("Delete older").is_none());
     // D75: a login folder without an account is listed by path, with Open folder only.
     assert!(h.query_by_label_contains(r"codex\codex-acc9").is_some());
     assert!(h.query_by_label("Open folder").is_some());

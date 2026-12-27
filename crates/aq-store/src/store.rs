@@ -403,7 +403,18 @@ impl Store {
     /// its wake gates, which guard later requests. One transaction, in which `shown` is compared
     /// with the live row and the actions of the account are checked once more.
     pub fn mark_deleted(&self, shown: &AccountRow, n: Option<&str>, now: i64) -> Result<()> {
+        self.mark_deleted_with(shown, n, now, &crate::hooks::NoHooks)
+    }
+
+    pub(crate) fn mark_deleted_with(
+        &self,
+        shown: &AccountRow,
+        n: Option<&str>,
+        now: i64,
+        hooks: &dyn crate::hooks::Hooks,
+    ) -> Result<()> {
         self.require_writer()?;
+        hooks.at("delete:begin")?;
         let tx = self.conn.unchecked_transaction()?;
         let a = self.account(&shown.id)?;
         if !a.same_login(shown) {
@@ -422,6 +433,7 @@ impl Store {
                external_path = iif(kind = 'external', '', NULL), updated_at = ?3 WHERE id = ?1",
             params![a.id, gone.text(), now],
         )?;
+        hooks.at("delete:tx")?;
         for (table, column) in [
             ("generation", "account_id"),
             ("optin", "unit"),
@@ -436,7 +448,7 @@ impl Store {
             [],
         )?;
         tx.commit()?;
-        Ok(())
+        hooks.at("delete:committed")
     }
 
     /// Whether an action of this account is `claimed`, `dispatched` or `quarantined` (D72).
@@ -488,6 +500,18 @@ impl Store {
             )
             .optional()?
             .ok_or_else(|| Error::UnknownId(id.to_string()))
+    }
+
+    /// The row of `id`, live or deleted, for a deletion and its reconciliation.
+    pub(crate) fn any_account(&self, id: &str) -> Result<Option<AccountRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {ACCOUNT_COLUMNS} FROM account WHERE id = ?1"),
+                [id],
+                AccountRow::from_row,
+            )
+            .optional()?)
     }
 
     /// The live accounts.
@@ -838,7 +862,8 @@ impl Store {
     }
 
     /// Every folder directly under `profiles\codex\` and `profiles\agy\` that no managed
-    /// account uses (§5.4): listed in Manage, never deleted by the app.
+    /// account uses (§5.4), and every other entry with the name of a stage of a deletion
+    /// (§5.10): listed in Manage, never deleted by the app.
     pub fn kept_folders(&self) -> Result<Vec<PathBuf>> {
         let used: std::collections::HashSet<(Option<&str>, String)> = self
             .accounts()?
@@ -849,7 +874,9 @@ impl Store {
         Ok(marks::profile_entries(&self.root)?
             .into_iter()
             .filter(|e| {
-                e.real_dir && !used.contains(&(Some(e.provider_dir), e.name.to_ascii_lowercase()))
+                crate::delete::is_stage_name(&e.name)
+                    || (e.real_dir
+                        && !used.contains(&(Some(e.provider_dir), e.name.to_ascii_lowercase())))
             })
             .map(|e| e.path)
             .collect())
@@ -1057,7 +1084,7 @@ pub struct NewAccount {
     pub groups: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountRow {
     pub id: String,
     pub provider: String,

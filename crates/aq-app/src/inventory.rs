@@ -58,11 +58,14 @@ pub enum FlowError {
     },
     /// The installed `agy` is not isolation-verified: no Add or Re-login (§3.2, A2).
     NotIsolated(String),
+    /// A deletion was refused or failed; the account is still there (§5.10).
+    NotDeleted(String),
 }
 
 impl FlowError {
     pub fn text(&self) -> String {
         match self {
+            FlowError::NotDeleted(why) => why.clone(),
             FlowError::NotAFolder => "Not a folder. Links and junctions are not accepted.".into(),
             FlowError::NoLogin => "No login found in this folder.".into(),
             FlowError::IdentityUnverified => {

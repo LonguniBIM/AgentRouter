@@ -19,6 +19,7 @@
 //! - [`sample`] — reads kept for learning (§4.5)
 //! - [`log`] — the sanitized log (§6.6, §6.8)
 //! - [`marks`] — the marks in managed login folders (§5.4, §5.10)
+//! - [`delete`] — deleting an account, the purge of its login folder, reconciliation (§5.10)
 //! - [`guard`] — deleted rows, and the wake guard with one gate per key (§5.10)
 //! - [`hooks`] — the test-only fault-injection seam (crash and disk-full points)
 //!
@@ -29,6 +30,7 @@ pub mod actions;
 pub mod activation;
 pub mod admission;
 pub mod backup;
+pub mod delete;
 pub mod digest;
 mod error;
 pub mod events;

@@ -244,6 +244,13 @@ impl Coordinator {
         self.queue.retain(|u| u != unit);
     }
 
+    /// The account was deleted (SPEC 5.12 §5.10): its slot and a queued read go, and the result of
+    /// a read still in flight is unknown.
+    pub fn remove_unit(&mut self, unit: &str) {
+        self.slots.remove(unit);
+        self.queue.retain(|u| u != unit);
+    }
+
     /// Promotion of a new generation (re-login): revision + 1, and the unit is re-read.
     pub fn promote_generation(&mut self, unit: &str, generation: u32) {
         if let Some(s) = self.slots.get_mut(unit) {

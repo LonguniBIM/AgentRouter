@@ -12,9 +12,11 @@ use aq_providers::Cancel;
 use aq_providers::capabilities::{Cli, Matrix};
 use aq_providers::codex::LoginError;
 use aq_store::activation::{self, BlockedMode, Quiesce};
-use aq_store::hooks::NoHooks;
+use aq_store::delete::{CleanupPending, Confirmation, Deletion};
+use aq_store::hooks::{Hooks, NoHooks};
 use aq_store::journal::{Choice, Classification, Journal, JournalState};
 use aq_store::lock::WriterLock;
+use aq_store::log::LogEntry;
 use aq_store::recovery;
 use aq_store::settings::Settings;
 use aq_store::store::{Access, ReadOnlyReason, RecoveryTrigger};
@@ -67,6 +69,8 @@ pub enum FlowKind {
     Add,
     /// Re-login of a managed account (§5.4).
     Relogin,
+    /// Deleting an account, or removing a registered folder from the list (§5.10).
+    Delete,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +99,8 @@ pub struct Snapshot {
     pub old_generations: HashMap<String, OldGenerations>,
     /// Login folders that no account uses, kept on disk and listed in Manage (§5.4, D75).
     pub kept_folders: Vec<PathBuf>,
+    /// Deleted accounts whose login folder is not gone yet, with what is in the way (§5.10).
+    pub cleanup_pending: Vec<CleanupPending>,
     /// The last command that failed, in words.
     pub notice: Option<String>,
     pub quit: bool,
@@ -165,6 +171,8 @@ pub enum Cmd {
     Add(Provider),
     /// Re-login of a managed account (§5.4).
     Relogin(String),
+    /// Delete an account, as the dialog showed it (§5.10).
+    Delete(Box<Confirmation>),
     CancelFlow,
     DismissFlow,
     DismissNotice,
@@ -206,6 +214,16 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 impl Engine {
     /// Starts the thread. `wake` is called after every new snapshot (the GUI repaints).
     pub fn start(cfg: Arc<Config>, writer: Option<WriterLock>, wake: Wake) -> Engine {
+        Engine::start_with(cfg, writer, wake, Arc::new(NoHooks))
+    }
+
+    /// As [`Engine::start`], with faults injected into a deletion and its reconciliation (tests).
+    pub fn start_with(
+        cfg: Arc<Config>,
+        writer: Option<WriterLock>,
+        wake: Wake,
+        hooks: Arc<dyn Hooks + Send + Sync>,
+    ) -> Engine {
         let (tx, rx) = mpsc::unbounded_channel();
         let first = Snapshot {
             mode: Mode::Starting,
@@ -219,6 +237,7 @@ impl Engine {
             flow_link: None,
             old_generations: HashMap::new(),
             kept_folders: Vec::new(),
+            cleanup_pending: Vec::new(),
             notice: None,
             quit: false,
             shim: None,
@@ -239,6 +258,7 @@ impl Engine {
                     out,
                     wake,
                     snap: first,
+                    hooks,
                 };
                 rt.block_on(w.run(writer));
                 w.snap.quit = true;
@@ -323,6 +343,7 @@ struct Worker {
     out: Arc<Mutex<Arc<Snapshot>>>,
     wake: Wake,
     snap: Snapshot,
+    hooks: Arc<dyn Hooks + Send + Sync>,
 }
 
 fn trigger_text(t: &RecoveryTrigger) -> String {
@@ -650,6 +671,8 @@ impl Worker {
 
     async fn normal(&mut self, store: Store, _writer: WriterLock) -> aq_store::Result<Next> {
         store.apply_restart_rules(now_epoch())?;
+        // §5.10: before any read, routing decision or wake.
+        self.snap.cleanup_pending = store.reconcile(&*self.hooks)?;
         // §5.4: an interrupted re-login left an unpromoted generation; promoted ones stay (§5.9).
         store.cleanup_unpromoted_generations()?;
         // D33, D75: an interrupted Add left a folder with its mark and no row. Others are kept.
@@ -691,6 +714,7 @@ impl Worker {
         let (flow_tx, mut flow_rx) = mpsc::unbounded_channel::<FlowMsg>();
         let mut flow_cancel = Cancel::new();
         let mut paused = false;
+        let mut deleting: Option<Confirmation> = None;
         let mut last = Instant::now();
         // §4.3: re-decide at least every 5 minutes, whatever the reads do.
         let mut redecide =
@@ -698,6 +722,16 @@ impl Worker {
         redecide.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         redecide.tick().await;
         loop {
+            // §5.10 step 1: the read of the account in flight has ended.
+            if deleting
+                .as_ref()
+                .is_some_and(|c| !rt.reading(&c.account.id))
+                && let Some(c) = deleting.take()
+                && !self.delete(&mut rt, &c)
+            {
+                rt.shutdown().await;
+                return Ok(self.stopped().await);
+            }
             let interval = Duration::from_secs(rt.interval() as u64);
             let running = matches!(self.snap.flow, Flow::Running(..));
             let on = rt.settings.auto_refresh && !paused && !running;
@@ -909,6 +943,20 @@ impl Worker {
                                        Err(e) => Flow::Failed(FlowKind::Relogin, e),
                                    };
                                }
+                               Some(Cmd::Delete(c)) if !running => {
+                                   let provider = crate::model::parse_provider(&c.account.provider)
+                                       .unwrap_or(Provider::Codex);
+                                   self.snap.flow = Flow::Running(FlowKind::Delete, provider);
+                                   rt.hold(&c.account.id);
+                                   deleting = Some(*c);
+                               }
+                               // D72. A second confirmation of the same deletion does nothing.
+                               Some(Cmd::Delete(_)) if deleting.is_none() => {
+                                   self.snap.notice = Some(
+                                       "The account was not deleted: a sign-in or a check is \
+                                        running. Try again when it has ended.".into(),
+                                   );
+                               }
                                Some(Cmd::CancelFlow) => flow_cancel.cancel(),
                                Some(Cmd::DismissFlow) if !running => self.snap.flow = Flow::Idle,
                                Some(Cmd::DismissNotice) => self.snap.notice = None,
@@ -926,6 +974,94 @@ impl Worker {
                                Some(_) => {}
                            }
                        }
+        }
+    }
+
+    /// Steps (2) to (6) of §5.10. `false`: nothing says whether the account was deleted, so
+    /// nothing may be read, targeted or woken until the next start.
+    fn delete(&mut self, rt: &mut Runtime, c: &Confirmation) -> bool {
+        let id = &c.account.id;
+        let label = c
+            .account
+            .nickname
+            .clone()
+            .unwrap_or_else(|| c.account.label.clone());
+        let hooks = self.hooks.clone();
+        let d = tokio::task::block_in_place(|| rt.store.delete_account(c, now_epoch(), &*hooks));
+        // The id and the kind of result only: no name, e-mail or path.
+        let (outcome, why) = match &d {
+            Deletion::Done => ("deleted", None),
+            Deletion::Refused(r) => ("refused", Some(r.text())),
+            Deletion::NotPutBack(_) => (
+                "folder_not_put_back",
+                Some(
+                    "The account was not deleted, but its login folder could not be put back. \
+                     The next start of AI Quota tries again."
+                        .to_string(),
+                ),
+            ),
+            Deletion::Unknown(_) => ("unknown", None),
+        };
+        self.log_delete(rt, id, outcome);
+        match d {
+            Deletion::Unknown(_) => {
+                self.snap.flow = Flow::Idle;
+                self.snap.mode = Mode::ReadOnly(format!(
+                    "the result of deleting {label} could not be read. Nothing is read, routed or \
+                     woken until AI Quota is started again"
+                ));
+                return false;
+            }
+            Deletion::Refused(_) | Deletion::NotPutBack(_) => {
+                self.snap.flow = Flow::Failed(
+                    FlowKind::Delete,
+                    FlowError::NotDeleted(aq_store::log::sanitize(&why.unwrap_or_default())),
+                );
+                let r = rt.release(id);
+                self.note(r);
+            }
+            Deletion::Done => {
+                let r = rt.account_deleted(id);
+                self.note(r);
+                self.sync(rt);
+                let left = tokio::task::block_in_place(|| rt.store.purge_deleted(id, &*hooks));
+                if let Some(p) = left {
+                    self.log_delete(rt, id, "cleanup_pending");
+                    self.snap.cleanup_pending.push(p);
+                }
+                self.snap.flow = Flow::Done {
+                    kind: FlowKind::Delete,
+                    label,
+                };
+            }
+        }
+        self.snap.kept_folders = rt.store.kept_folders().unwrap_or_default();
+        self.snap.old_generations = accounts::old_generations(&rt.store);
+        true
+    }
+
+    fn log_delete(&self, rt: &Runtime, id: &str, outcome: &str) {
+        let _ = rt.store.log(&LogEntry {
+            ts: now_epoch(),
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            component: "accounts".into(),
+            event: "account.delete".into(),
+            unit: Some(id.into()),
+            outcome: Some(outcome.into()),
+            ..LogEntry::default()
+        });
+    }
+
+    /// Nothing runs any more; the window shows what it has until it is closed. The writer lock
+    /// stays held, so no other process of the app reads or starts anything either.
+    async fn stopped(&mut self) -> Next {
+        self.snap.in_flight.clear();
+        self.snap.next_refresh = None;
+        self.post();
+        loop {
+            if let None | Some(Cmd::Quit) = self.rx.recv().await {
+                return Next::Quit;
+            }
         }
     }
 

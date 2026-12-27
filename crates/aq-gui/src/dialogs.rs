@@ -5,8 +5,10 @@ use crate::local;
 use crate::theme;
 use aq_app::engine::{Cmd, Flow, FlowKind, Mode};
 use aq_app::inventory::FlowError;
+use aq_app::model::Model;
 use aq_core::model::{ProfileKind, Provider};
 use aq_core::wake::{SuspendReason, reenable_dialog_text, suspend_text};
+use aq_store::delete::{Confirmation, LoginFolder};
 use aq_store::journal::{Branch, Choice, Classification, Gone, RStep};
 use aq_store::recovery::{Leave, OldLive};
 use eframe::egui::{self, Id, Key, Modal, RichText, ScrollArea, Ui};
@@ -47,6 +49,16 @@ pub enum Dialog {
         id: String,
         label: String,
     },
+    /// §5.10 (D73): deleting an account, or removing a registered folder from the list. Cancel is
+    /// the default.
+    Delete {
+        shown: Box<Confirmation>,
+        folder: LoginFolder,
+        /// The name on the card, except one made from the address, which would show it.
+        name: String,
+        email: Option<String>,
+        first: bool,
+    },
     Acknowledge {
         id: String,
         label: String,
@@ -61,6 +73,28 @@ pub enum Dialog {
 }
 
 impl Dialog {
+    /// The question for the account `id` as the window shows it now. The answer carries exactly
+    /// this, and the engine compares it with the account before it does anything.
+    pub fn delete(m: &Model, id: &str) -> Option<Dialog> {
+        let units = || m.units.iter().filter(|u| u.unit == id);
+        let u = units().find(|u| u.account.is_some())?;
+        let a = u.account.as_ref()?;
+        Some(Dialog::Delete {
+            shown: Box::new(Confirmation {
+                account: a.clone(),
+                delete_folder: u.login_folder.deletable(),
+            }),
+            folder: u.login_folder.clone(),
+            name: a
+                .nickname
+                .clone()
+                .or_else(|| units().find_map(|u| u.info.workspace.clone()))
+                .unwrap_or_else(|| a.label.clone()),
+            email: units().find_map(|u| u.info.email.as_deref().map(mask_email)),
+            first: true,
+        })
+    }
+
     /// §6.2: scheduling pauses during confirmation, Manage and Acknowledge. (A login pauses it
     /// in the engine.)
     pub fn pauses(&self) -> bool {
@@ -68,6 +102,16 @@ impl Dialog {
             self,
             Dialog::None | Dialog::Rename { .. } | Dialog::Settings
         )
+    }
+}
+
+/// The first character, `…` and the domain.
+pub fn mask_email(e: &str) -> String {
+    let e = e.trim();
+    let first: String = e.chars().take(1).collect();
+    match e.rsplit_once('@') {
+        Some((name, domain)) if !name.is_empty() => format!("{first}…@{domain}"),
+        _ => format!("{first}…"),
     }
 }
 
@@ -139,6 +183,13 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             Dialog::Settings => settings(app, ui),
             Dialog::Relogin { id, label } => relogin(ui, id, label),
             Dialog::Hide { id, label } => hide(ui, id, label),
+            Dialog::Delete {
+                shown,
+                folder,
+                name,
+                email,
+                first,
+            } => delete(ui, shown, folder, name, email.as_deref(), first),
             Dialog::Acknowledge { id, label } => acknowledge(ui, id, label),
             Dialog::ResumeWake {
                 id,
@@ -321,9 +372,14 @@ fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -
                         let state = if a.hidden {
                             "hidden".to_string()
                         } else {
-                            u.attempt_status().map_or("not read".into(), |s| {
-                                aq_app::board::unit_attempt_text(u, s).to_string()
-                            })
+                            aq_app::board::folder_text(u).map_or_else(
+                                || {
+                                    u.attempt_status().map_or("not read".into(), |s| {
+                                        aq_app::board::unit_attempt_text(u, s).to_string()
+                                    })
+                                },
+                                Into::into,
+                            )
                         };
                         ui.label(
                             RichText::new(format!(
@@ -337,6 +393,13 @@ fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let writable = app.snap.writable();
+                        // Drawn from the right: the last action first.
+                        if let Some(t) = crate::card::delete_label(u.kind) {
+                            let ok = writable && app.snap.flow == Flow::Idle;
+                            if ui.add_enabled(ok, egui::Button::new(t)).clicked() {
+                                open = Dialog::delete(&app.snap.model, &u.unit);
+                            }
+                        }
                         if a.hidden {
                             let b = egui::Button::new("Restore");
                             if ui.add_enabled(writable, b).clicked() {
@@ -384,6 +447,23 @@ fn manage(app: &App, ui: &mut Ui, search: &mut String, hidden_only: &mut bool) -
             }
             if seen.is_empty() {
                 ui.label(RichText::new("No account").color(theme::MUTED));
+            }
+            // §5.10: deleted accounts whose folder is not gone yet.
+            if !app.snap.cleanup_pending.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new("Cleanup pending").strong());
+                ui.label(
+                    RichText::new(
+                        "The account is deleted, but its login folder is not gone yet. AI Quota \
+                         tries again at every start. In the way:",
+                    )
+                    .small()
+                    .color(theme::MUTED),
+                );
+                for p in &app.snap.cleanup_pending {
+                    let t = format!("{} ({})", p.path.display(), p.why);
+                    ui.add(egui::Label::new(RichText::new(t).small()).wrap());
+                }
             }
             // §5.4 (D75): kept, never deleted by the app.
             if !app.snap.kept_folders.is_empty() {
@@ -513,6 +593,92 @@ fn hide(ui: &mut Ui, id: &str, label: &str) -> Then {
     then
 }
 
+fn delete(
+    ui: &mut Ui,
+    shown: &Confirmation,
+    folder: &LoginFolder,
+    name: &str,
+    email: Option<&str>,
+    first: &mut bool,
+) -> Then {
+    let a = &shown.account;
+    let managed = a.kind == "managed";
+    title(
+        ui,
+        &if managed {
+            format!("Delete {name}?")
+        } else {
+            format!("Remove {name} from the list?")
+        },
+    );
+    let who: Vec<&str> = [Some(a.label.as_str()), email]
+        .into_iter()
+        .flatten()
+        .collect();
+    ui.label(RichText::new(who.join(" · ")).color(theme::MUTED));
+    ui.add_space(4.0);
+    let rows = "its name, its settings and its history in AI Quota";
+    if shown.delete_folder {
+        ui.label(format!(
+            "This deletes the login folder of this account with every login in it, and {rows}."
+        ));
+        ui.label(
+            "It does not sign you out at the provider. The login you use outside AI Quota is not \
+             touched.",
+        );
+    } else if managed {
+        ui.label(format!("This deletes the card, {rows}."));
+        ui.label(
+            RichText::new(match folder {
+                LoginFolder::Unproven | LoginFolder::Link => {
+                    "The login folder stays: AI Quota cannot prove that it belongs to this \
+                     account. It is listed in Manage afterwards. The account stays signed in at \
+                     the provider."
+                }
+                LoginFolder::PartlyDeleted => {
+                    "What is left of its partly deleted login folder stays, and is listed in \
+                     Manage."
+                }
+                _ => "Its login folder is not on this PC any more.",
+            })
+            .color(theme::AMBER),
+        );
+    } else {
+        ui.label(format!("This removes the card, {rows}."));
+        ui.label(format!(
+            "The folder {} and the login in it stay as they are.",
+            a.external_path.as_deref().unwrap_or_default()
+        ));
+    }
+    if managed {
+        ui.label(
+            "First close every codex and agy session of this account. A program that only \
+             remembers the folder loses its login.",
+        );
+    }
+    ui.label(RichText::new("This cannot be undone.").strong());
+    ui.add_space(8.0);
+    let mut then = Then::Stay;
+    ui.horizontal(|ui| {
+        let cancel = ui.button("Cancel");
+        if std::mem::take(first) {
+            cancel.request_focus();
+        }
+        if cancel.clicked() {
+            then = Then::Close;
+        }
+        let yes = if managed {
+            "Delete account"
+        } else {
+            "Remove from list"
+        };
+        if ui.button(yes).clicked() {
+            then = Then::Send(Cmd::Delete(Box::new(shown.clone())));
+        }
+    });
+    then
+}
+
 fn register(app: &mut App, ui: &mut Ui, provider: Provider, path: &mut String) -> Then {
     title(
         ui,
@@ -629,6 +795,7 @@ fn flow(app: &mut App, ctx: &egui::Context) {
                     match kind {
                         FlowKind::Add | FlowKind::Relogin => "Waiting for the sign-in…",
                         FlowKind::Register => "Checking the login…",
+                        FlowKind::Delete => "Deleting the account…",
                     },
                 );
                 ui.horizontal(|ui| {
@@ -638,6 +805,7 @@ fn flow(app: &mut App, ctx: &egui::Context) {
                             "Finish signing in in your browser.".to_string()
                         }
                         FlowKind::Register => format!("Reading {} once.", tab_name(*p)),
+                        FlowKind::Delete => "Waiting for its last read to end.".to_string(),
                     });
                 });
                 // §5.3: a link printed by the CLI is shown as text; AI Quota never opens it.
@@ -655,7 +823,7 @@ fn flow(app: &mut App, ctx: &egui::Context) {
                     }
                 }
                 ui.add_space(8.0);
-                if ui.button("Cancel").clicked() {
+                if *kind != FlowKind::Delete && ui.button("Cancel").clicked() {
                     send = Some(Cmd::CancelFlow);
                 }
             }
@@ -665,6 +833,26 @@ fn flow(app: &mut App, ctx: &egui::Context) {
             } => {
                 title(ui, "Login renewed");
                 ui.label(format!("{label} now uses its new login."));
+                ui.add_space(8.0);
+                if ui.button("Close").clicked() {
+                    send = Some(Cmd::DismissFlow);
+                }
+            }
+            Flow::Done {
+                kind: FlowKind::Delete,
+                label,
+            } => {
+                title(ui, "Account deleted");
+                ui.label(format!("{label} is no longer in the list."));
+                if !app.snap.cleanup_pending.is_empty() {
+                    ui.label(
+                        RichText::new(
+                            "Cleanup pending: a login folder is not gone yet. Manage shows what is \
+                             in the way.",
+                        )
+                        .color(theme::AMBER),
+                    );
+                }
                 ui.add_space(8.0);
                 if ui.button("Close").clicked() {
                     send = Some(Cmd::DismissFlow);
@@ -681,10 +869,10 @@ fn flow(app: &mut App, ctx: &egui::Context) {
             Flow::Failed(kind, e) => {
                 title(
                     ui,
-                    if *kind == FlowKind::Relogin {
-                        "The login was not renewed"
-                    } else {
-                        "Nothing was added"
+                    match kind {
+                        FlowKind::Relogin => "The login was not renewed",
+                        FlowKind::Delete => "The account was not deleted",
+                        FlowKind::Register | FlowKind::Add => "Nothing was added",
                     },
                 );
                 ui.label(e.text());
