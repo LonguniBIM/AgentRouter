@@ -1,6 +1,6 @@
 # M5b · Delete an account (v0.2.1) — test report (2026-12-27)
 
-**Scope.** PLAN 5.12 §2, row M5b, against SPEC 5.12 (`ED333A45…EC88`) and PLAN 5.12 (`219108E1…2FE5`). Both are unchanged by this work. Branch `claude/m5b-delete-account-0d6cf2`. Everything ran on fakes in temporary data roots. No real account, registered folder, real data root, installed app or User PATH was touched, and no quota was used.
+**Scope.** PLAN 5.12 §2, row M5b, against SPEC 5.12 (`ED333A45…EC88`) and PLAN 5.12 (`219108E1…2FE5`). Both are unchanged by this work. Branch `claude/m5b-delete-account-0d6cf2`. Everything ran on fakes in temporary data roots, except the read-only check at the end, which the Owner asked for. No real account, registered folder, real data root, installed app or User PATH was touched, and no quota was used.
 
 **Result.** T58–T62, T40 and T47 pass, and T24, T25, T46, T48, T51, T53 and T57 still pass. **Packaged T62: PASS**, with the shipped v0.2.0 and v0.2.1 programs. `scripts/check.ps1` exits 0. No loss was seen other than the documented limit of SPEC §6.7 *Rollback*. The release itself is not done; each step of it waits for the Owner (D76).
 
@@ -103,10 +103,17 @@ No SPEC text was changed. Where it leaves room, the careful reading was taken:
 - The dialog shows the nickname, the workspace or the label, and the masked address; it never shows a name made from the address.
 - A second confirmation that arrives after the deletion is answered with "the account has changed".
 
+## Checks before the release (2026-12-27, asked for by the Owner)
+
+| Check | Result |
+|---|---|
+| V9, thirty cycles, on the packaged window (`d1fd8d22…480b`), with fakes | **PASS**, first run (1,760 s). First unit at most 2.24 s (limit 4.3 s); Codex makespan at most 9.81 s (limit 15.2 s); Antigravity makespan 14.3–18.6 s (limit 20.8 s). Committed memory over cycles 5–30 spread 3.05% (55.7–57.4 MiB, limit 5%); handles varied by 1; no live child after a cycle. Published state on screen after 132–144 ms |
+| `cargo audit` | No vulnerability. The same three "unmaintained" warnings as for v0.2.0 (`zbus_names`, `zvariant`, `zvariant_derive`; not built on Windows) |
+| `cargo deny check` | advisories, bans, licenses and sources ok |
+| PLAN §7.4, read-only, packaged `aq.exe` in a new empty data root, default logins only | PASS. `codex-cli 0.179.0` and `agy 1.6.4`: `read --refresh` exit 0 in 7.9 s, three units, all fresh, `cliSupported` true. `pick codex` exit 3 (a default login is not a candidate), `plan` exit 0. Schema 1.1, no account row, no login folder, no action; no e-mail or token in the log. No prompt, wake, reset, login or logout |
+
 ## Not verified
 
 - **Power loss.** Every stop is a killed process. That what Windows reports as written survives a power loss was not tested.
-- The real `codex` and `agy` were not run. "In use" was tested with fakes and with files held open by the test.
+- **A managed or registered account with the real CLIs**, and so a real deletion: it needs an interactive sign-in by the Owner. "In use" was tested with fakes and with files held open by the test.
 - A program that only remembers the path of a login folder is not seen; the dialog and the release notes say so.
-- The V9 run of thirty cycles (about 30 minutes) was not made for 0.2.1.
-- The PLAN §7.4 read-only check against the real CLIs, `cargo audit` and `cargo deny` were not run for 0.2.1; they belong to the release.
