@@ -20,6 +20,22 @@
     },
     {
       "cli": "codex",
+      "channel": "desktop",
+      "version": "0.180.0-alpha.5.1",
+      "read": true,
+      "readVerified": true,
+      "idle": true,
+      "wake": true,
+      "shimWraps": true,
+      "reset": false,
+      "resetReplaySupported": false,
+      "wakeCompletionSignal": { "exitCode": 0, "finalMessagePrefix": "OK" },
+      "wakeModel": "gpt-6.2-sol",
+      "gates": { "read": "V1", "idle": "V3", "wake": "V4", "shimWraps": "V6a/V6b", "reset": "V7 + OD-1" },
+      "evidence": "WindowsApps MSIX desktop bundle (OpenAI.Codex 26.1218.6710.0); app-server JSON-RPC account/read and account/rateLimits/read verified on host"
+    },
+    {
+      "cli": "codex",
       "channel": "npm",
       "version": "0.170.0",
       "read": true,

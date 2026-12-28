@@ -8,6 +8,12 @@
 use aq_store::DataRoot;
 use aq_store::settings::Settings;
 use std::path::{Path, PathBuf};
+use windows::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, REG_EXPAND_SZ, REG_SZ,
+    REG_VALUE_TYPE, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
+};
+use windows::core::{PCWSTR, PWSTR};
 
 /// The data root of this shim, without creating anything:
 /// 1. `AQ_DATA_ROOT`, for development and tests;
@@ -115,8 +121,142 @@ pub fn choose_real_codex(
     Err(why)
 }
 
-/// The desktop bundle's usual place (C06).
+/// The desktop bundle's usual place (C06): the classic per-user installer path first, then
+/// the Microsoft Store / MSIX `OpenAI.Codex_*` package (`app\resources\codex.exe`).
 pub fn desktop_bundle() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA")
-        .map(|l| PathBuf::from(l).join(r"Programs\OpenAI\Codex\bin\codex.exe"))
+    let classic = std::env::var_os("LOCALAPPDATA")
+        .map(|l| PathBuf::from(l).join(r"Programs\OpenAI\Codex\bin\codex.exe"));
+    if classic.as_ref().is_some_and(|p| p.is_file()) {
+        return classic;
+    }
+    windowsapps_desktop_bundle().or(classic)
+}
+
+struct RegKey(HKEY);
+
+impl Drop for RegKey {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` was opened by `RegOpenKeyExW` and is closed once.
+        unsafe {
+            let _ = RegCloseKey(self.0);
+        }
+    }
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn open_hkcu(
+    subkey: &str,
+    access: windows::Win32::System::Registry::REG_SAM_FLAGS,
+) -> Option<RegKey> {
+    let sub = wide(subkey);
+    let mut h = HKEY::default();
+    // SAFETY: valid NUL-terminated UTF-16 string and stack out-pointer.
+    let r = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(sub.as_ptr()),
+            None,
+            access,
+            &mut h,
+        )
+    };
+    (r == ERROR_SUCCESS).then_some(RegKey(h))
+}
+
+fn read_reg_string(key: &RegKey, name: &str) -> Option<String> {
+    let name = wide(name);
+    let mut kind = REG_VALUE_TYPE::default();
+    let mut len = 0u32;
+    // SAFETY: size query with null data pointer.
+    let r = unsafe {
+        RegQueryValueExW(
+            key.0,
+            PCWSTR(name.as_ptr()),
+            None,
+            Some(&mut kind),
+            None,
+            Some(&mut len),
+        )
+    };
+    if r != ERROR_SUCCESS || (kind != REG_SZ && kind != REG_EXPAND_SZ) || len == 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; len as usize];
+    // SAFETY: `buf` has `len` bytes.
+    let r = unsafe {
+        RegQueryValueExW(
+            key.0,
+            PCWSTR(name.as_ptr()),
+            None,
+            Some(&mut kind),
+            Some(buf.as_mut_ptr()),
+            Some(&mut len),
+        )
+    };
+    if r != ERROR_SUCCESS {
+        return None;
+    }
+    let units: Vec<u16> = buf[..len as usize]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .collect();
+    let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+    Some(String::from_utf16_lossy(&units[..end]))
+}
+
+/// Finds `app\resources\codex.exe` inside the installed `OpenAI.Codex_*` MSIX package via the
+/// per-user AppModel registry (no elevation and no subprocess required).
+fn windowsapps_desktop_bundle() -> Option<PathBuf> {
+    const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    let root = open_hkcu(PACKAGES, KEY_ENUMERATE_SUB_KEYS)?;
+    let mut matches: Vec<(String, PathBuf)> = Vec::new();
+    let mut idx = 0u32;
+    loop {
+        let mut name_buf = [0u16; 256];
+        let mut name_len = name_buf.len() as u32;
+        // SAFETY: `name_buf` has `name_len` u16 elements.
+        let r = unsafe {
+            RegEnumKeyExW(
+                root.0,
+                idx,
+                Some(PWSTR(name_buf.as_mut_ptr())),
+                &mut name_len,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        idx += 1;
+        if r == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        if r != ERROR_SUCCESS {
+            continue;
+        }
+        let subname = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+        if !subname
+            .get(..13)
+            .is_some_and(|p| p.eq_ignore_ascii_case("OpenAI.Codex_"))
+        {
+            continue;
+        }
+        let full_sub = format!(r"{PACKAGES}\{subname}");
+        if let Some(pkg) = open_hkcu(&full_sub, KEY_QUERY_VALUE)
+            && let Some(folder) = read_reg_string(&pkg, "PackageRootFolder")
+        {
+            let exe = PathBuf::from(folder).join(r"app\resources\codex.exe");
+            if exe.is_file() {
+                matches.push((subname, exe));
+            }
+        }
+    }
+    // Prefer the highest package name when multiple versions are registered.
+    matches.sort_by(|a, b| b.0.cmp(&a.0));
+    matches.into_iter().next().map(|(_, p)| p)
 }

@@ -71,9 +71,12 @@ impl Config {
             .ok_or_else(|| missing("USERPROFILE"))?;
         let local = env_path("LOCALAPPDATA").unwrap_or_default();
         let first_file = |c: Vec<PathBuf>| c.into_iter().find(|p| p.is_file());
+        let desktop_codex = aq_shim::resolve::desktop_bundle();
         // The desktop bundle first: it is the version the capability matrix verifies (C06).
         let codex = env_path("AQ_CODEX_BIN").or_else(|| {
-            first_file(vec![local.join(r"Programs\OpenAI\Codex\bin\codex.exe")])
+            desktop_codex
+                .clone()
+                .filter(|p| p.is_file())
                 .or_else(|| on_path("codex.exe", &root))
         });
         let agy = env_path("AQ_AGY_BIN").or_else(|| {
@@ -84,7 +87,7 @@ impl Config {
         let (matrix, _) = Matrix::builtin()
             .with_override_file(&root.capability_overrides(), env!("CARGO_PKG_VERSION"));
         Ok(Config {
-            desktop_codex: aq_shim::resolve::desktop_bundle(),
+            desktop_codex,
             user_path: user_path(),
             codex_home: env_path("AQ_CODEX_HOME").unwrap_or_else(|| user_home.join(".codex")),
             root,
