@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Quota 0.2.2 — install and user guide</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #5f5f5a; --line: #dcdcd6;
+  --accent: #2f6fde; --accent-soft: #e4ecfb; --ok: #1f8a4c; --ok-soft: #e1f3e8;
+  --warn: #b5650d; --warn-soft: #fbeedd; --bad: #c0392b; --bad-soft: #f9e2df;
+  --mono: "Cascadia Code", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615; --panel: #20201f; --ink: #ecece8; --muted: #a3a39c; --line: #3a3a37;
+    --accent: #6d9cf0; --accent-soft: #23324d; --ok: #4fc283; --ok-soft: #1d3428;
+    --warn: #e9a04f; --warn-soft: #3d2d1a; --bad: #ec7a6c; --bad-soft: #3e2220;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 "Segoe UI", system-ui, sans-serif; }
+header { padding: 28px 24px 8px; max-width: 1100px; margin: 0 auto; }
+h1 { margin: 0 0 4px; font-size: 26px; }
+.sub { color: var(--muted); margin: 0; }
+.toolbar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+.toolbar-in { max-width: 1100px; margin: 0 auto; padding: 12px 24px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+#q { flex: 1 1 260px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font-size: 15px; }
+#q:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 5px 11px; border-radius: 999px; cursor: pointer; font-size: 13px; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+#count { color: var(--muted); font-size: 13px; min-width: 90px; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px 24px 60px; }
+section.block { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+section.block h2 { margin: 0 0 4px; font-size: 19px; }
+.tag { display: inline-block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); background: var(--accent-soft); padding: 1px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
+ol, ul { padding-left: 22px; }
+li { margin: 4px 0; }
+code { font-family: var(--mono); font-size: 13px; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; }
+.cmd { display: flex; align-items: stretch; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.cmd pre { margin: 0; padding: 9px 12px; flex: 1; overflow-x: auto; font: 13px var(--mono); background: var(--bg); }
+.cmd button { border: 0; border-left: 1px solid var(--line); background: var(--panel); color: var(--accent); padding: 0 14px; cursor: pointer; font-size: 13px; }
+.note { border-left: 3px solid var(--warn); background: var(--warn-soft); padding: 8px 12px; border-radius: 0 8px 8px 0; margin: 10px 0; }
+.note.ok { border-color: var(--ok); background: var(--ok-soft); }
+mark { background: #ffe58a; color: #1d1d1b; border-radius: 2px; }
+.hidden { display: none !important; }
+.empty { text-align: center; color: var(--muted); padding: 30px; }
+
+/* diagram */
+.diagram-wrap { display: grid; grid-template-columns: 1fr 300px; gap: 16px; }
+@media (max-width: 860px) { .diagram-wrap { grid-template-columns: 1fr; } }
+svg.arch { width: 100%; height: auto; }
+svg .node rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; rx: 8; transition: stroke .15s, fill .15s; }
+svg .node text { fill: var(--ink); font: 12.5px "Segoe UI", sans-serif; pointer-events: none; }
+svg .node text.small { fill: var(--muted); font-size: 11px; }
+svg .node { cursor: pointer; }
+svg .node:hover rect, svg .node:focus rect { stroke: var(--accent); }
+svg .node.sel rect { stroke: var(--accent); stroke-width: 2.5; fill: var(--accent-soft); }
+svg .node.dim { opacity: .3; }
+svg .grp { fill: none; stroke: var(--line); stroke-dasharray: 5 4; rx: 12; }
+svg .grp-label { fill: var(--muted); font: 600 11px "Segoe UI", sans-serif; letter-spacing: .05em; }
+svg .edge { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+svg .edge.hot { stroke: var(--accent); stroke-width: 2.5; marker-end: url(#arrow-hot); }
+svg .edge-label { fill: var(--muted); font: 11px "Segoe UI", sans-serif; }
+#detail { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--bg); }
+#detail h3 { margin: 0 0 6px; font-size: 16px; }
+#detail p { margin: 6px 0; font-size: 14px; }
+
+/* simulator */
+.sim { display: grid; grid-template-columns: 300px 1fr; gap: 18px; }
+@media (max-width: 860px) { .sim { grid-template-columns: 1fr; } }
+.toggles label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.toggles input { margin-top: 4px; accent-color: var(--accent); }
+.flow { display: flex; flex-direction: column; gap: 6px; }
+.step { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; opacity: .35; transition: opacity .2s; }
+.step.on { opacity: 1; border-color: var(--accent); }
+.step .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; }
+.step.on .dot { background: var(--accent); }
+.result { margin-top: 10px; padding: 12px 14px; border-radius: 8px; font-weight: 600; }
+.result.ok { background: var(--ok-soft); color: var(--ok); }
+.result.pass { background: var(--accent-soft); color: var(--accent); }
+.result.bad { background: var(--bad-soft); color: var(--bad); }
+
+/* stepper */
+.stepper { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+.stepper button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.stepper button.cur { background: var(--accent); color: #fff; border-color: var(--accent); }
+.stepper button.done { border-color: var(--ok); color: var(--ok); }
+#stepBody { min-height: 120px; border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--bg); }
+
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24px 40px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Quota 0.2.2 — install and user guide</h1>
+  <p class="sub">Codex and Antigravity quota for many accounts on one Windows dashboard; routes <code>codex</code> to the account with the most quota left. Source: release notes 0.2.2, SPEC/PLAN 5.12.</p>
+</header>
+
+<div class="toolbar"><div class="toolbar-in">
+  <input id="q" type="search" placeholder="Search: shim, uninstall, exit 3, wake, PATH…" aria-label="Search the guide">
+  <div class="chips" id="chips" role="group" aria-label="Filter by topic">
+    <button class="chip" data-cat="all" aria-pressed="true">All</button>
+    <button class="chip" data-cat="install" aria-pressed="false">Install</button>
+    <button class="chip" data-cat="use" aria-pressed="false">Use</button>
+    <button class="chip" data-cat="shim" aria-pressed="false">Shim</button>
+    <button class="chip" data-cat="wake" aria-pressed="false">Wake</button>
+    <button class="chip" data-cat="cli" aria-pressed="false">CLI</button>
+    <button class="chip" data-cat="remove" aria-pressed="false">Rollback / uninstall</button>
+    <button class="chip" data-cat="trouble" aria-pressed="false">Troubleshooting</button>
+  </div>
+  <span id="count" aria-live="polite"></span>
+</div></div>
+
+<main id="main">
+
+<!-- ARCHITECTURE -->
+<section class="block" data-cat="install use shim" data-keep>
+  <h2>How the pieces fit <span class="tag">architecture</span></h2>
+  <p class="sub">Click a box for details. The search box also highlights matching boxes.</p>
+  <div class="diagram-wrap">
+    <svg class="arch" viewBox="0 0 760 520" role="img" aria-label="AI Quota architecture diagram">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker>
+        <marker id="arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--accent)"/></marker>
+      </defs>
+
+      <rect class="grp" x="10" y="20" width="170" height="300"/>
+      <text class="grp-label" x="22" y="38">RELEASE ZIP</text>
+      <rect class="grp" x="210" y="20" width="330" height="480"/>
+      <text class="grp-label" x="222" y="38">%LOCALAPPDATA%\AI-Quota</text>
+      <rect class="grp" x="570" y="20" width="180" height="480"/>
+      <text class="grp-label" x="582" y="38">OUTSIDE AI QUOTA</text>
+
+      <!-- edges -->
+      <path class="edge" data-e="zip-install" d="M95,104 L95,140"/>
+      <path class="edge" data-e="install-versions" d="M180,165 L240,95"/>
+      <path class="edge" data-e="versions-bin" d="M375,112 L375,140"/>
+      <path class="edge" data-e="bin-gui" d="M290,206 L290,240"/>
+      <path class="edge" data-e="bin-shim" d="M460,206 L460,240"/>
+      <path class="edge" data-e="gui-state" d="M290,286 L320,330"/>
+      <path class="edge" data-e="gui-cli" d="M370,263 L600,263"/>
+      <path class="edge" data-e="shim-state" d="M440,286 L410,330"/>
+      <path class="edge" data-e="shim-codex" d="M520,263 L600,360"/>
+      <path class="edge" data-e="path-shim" d="M600,140 L520,250"/>
+      <path class="edge" data-e="profiles-cli" d="M440,430 L600,380"/>
+      <text class="edge-label" x="150" y="210">copies + activate</text>
+      <text class="edge-label" x="380" y="130">bin\ is a junction</text>
+      <text class="edge-label" x="455" y="255" text-anchor="end"></text>
+      <text class="edge-label" x="520" y="168">only when shim on</text>
+      <text class="edge-label" x="470" y="430">managed profile</text>
+
+      <!-- nodes -->
+      <g class="node" tabindex="0" data-n="zip"><rect x="25" y="58" width="140" height="46"/><text x="95" y="78" text-anchor="middle">ai-quota-0.2.2.zip</text><text class="small" x="95" y="94" text-anchor="middle">3 programs + installer</text></g>
+      <g class="node" tabindex="0" data-n="install"><rect x="25" y="140" width="155" height="50"/><text x="102" y="161" text-anchor="middle">install.cmd</text><text class="small" x="102" y="177" text-anchor="middle">checks SHA256SUMS</text></g>
+      <g class="node" tabindex="0" data-n="uninstall"><rect x="25" y="232" width="140" height="50"/><text x="95" y="253" text-anchor="middle">uninstall.cmd</text><text class="small" x="95" y="269" text-anchor="middle">bin\uninstall.cmd</text></g>
+
+      <g class="node" tabindex="0" data-n="versions"><rect x="240" y="58" width="270" height="54"/><text x="375" y="80" text-anchor="middle">versions\0.2.2\</text><text class="small" x="375" y="97" text-anchor="middle">one folder per installed build</text></g>
+      <g class="node" tabindex="0" data-n="bin"><rect x="240" y="140" width="270" height="66"/><text x="375" y="162" text-anchor="middle">bin\  → active version</text><text class="small" x="375" y="180" text-anchor="middle">aq-gui.exe · aq.exe · codex.exe</text><text class="small" x="375" y="196" text-anchor="middle">uninstall.cmd</text></g>
+      <g class="node" tabindex="0" data-n="gui"><rect x="230" y="240" width="140" height="46"/><text x="300" y="260" text-anchor="middle">aq-gui.exe</text><text class="small" x="300" y="276" text-anchor="middle">window + tray</text></g>
+      <g class="node" tabindex="0" data-n="shim"><rect x="380" y="240" width="140" height="46"/><text x="450" y="260" text-anchor="middle">codex.exe (shim)</text><text class="small" x="450" y="276" text-anchor="middle">+ aq.exe CLI</text></g>
+      <g class="node" tabindex="0" data-n="state"><rect x="240" y="330" width="270" height="54"/><text x="375" y="352" text-anchor="middle">state.db · settings.json</text><text class="small" x="375" y="369" text-anchor="middle">quota samples, accounts, picks, log</text></g>
+      <g class="node" tabindex="0" data-n="profiles"><rect x="240" y="410" width="200" height="54"/><text x="340" y="432" text-anchor="middle">profiles\</text><text class="small" x="340" y="449" text-anchor="middle">managed logins, user-only ACL</text></g>
+
+      <g class="node" tabindex="0" data-n="path"><rect x="585" y="96" width="150" height="46"/><text x="660" y="116" text-anchor="middle">User PATH</text><text class="small" x="660" y="132" text-anchor="middle">+ AI-Quota\bin (opt-in)</text></g>
+      <g class="node" tabindex="0" data-n="cli"><rect x="600" y="240" width="135" height="46"/><text x="667" y="260" text-anchor="middle">codex · agy</text><text class="small" x="667" y="276" text-anchor="middle">read-only quota calls</text></g>
+      <g class="node" tabindex="0" data-n="realcodex"><rect x="600" y="345" width="135" height="46"/><text x="667" y="365" text-anchor="middle">real codex 0.179.0</text><text class="small" x="667" y="381" text-anchor="middle">Codex desktop bundle</text></g>
+      <g class="node" tabindex="0" data-n="default"><rect x="600" y="422" width="135" height="46"/><text x="667" y="442" text-anchor="middle">Desktop login</text><text class="small" x="667" y="458" text-anchor="middle">your default account</text></g>
+    </svg>
+    <div id="detail" aria-live="polite"><h3>Pick a box</h3><p>Each box explains what it is, where it lives and what touches it.</p></div>
+  </div>
+</section>
+
+<!-- INSTALL STEPPER -->
+<section class="block" data-cat="install">
+  <h2>Install or upgrade <span class="tag">install</span></h2>
+  <p>Step through it. An upgrade from any older version keeps your accounts, logins and settings.</p>
+  <div class="note"><b>Before you upgrade:</b> every activation turns <b>Auto-switch</b> and <b>Wake</b> off for every account. Note which ones are on, and turn them on again after it. There is no way back from 0.2.1 or later to 0.2.0 or older.</div>
+  <div class="stepper" id="stepper"></div>
+  <div id="stepBody"></div>
+  <div class="note ok">The installer <b>does not change PATH</b>. The shim stays off until you turn it on. Running <code>install.cmd</code> again is harmless.</div>
+  <p>Check the active version:</p>
+  <div class="cmd"><pre>Get-Content "$env:LOCALAPPDATA\AI-Quota\bin\VERSION"</pre><button>Copy</button></div>
+</section>
+
+<section class="block" data-cat="install trouble">
+  <h2>Installer exit codes <span class="tag">install</span></h2>
+  <table>
+    <thead><tr><th>Exit</th><th>Meaning</th><th>What to do</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td>Installed: AI Quota 0.2.2 is active.</td><td>Nothing.</td></tr>
+      <tr><td>2</td><td>A file does not match <code>SHA256SUMS</code>.</td><td>Download the zip again.</td></tr>
+      <tr><td>3</td><td>A file is in use.</td><td>Close AI Quota (window and tray) and run again.</td></tr>
+      <tr><td>7</td><td>The state was written by a later version.</td><td>See Rollback.</td></tr>
+      <tr><td>8</td><td>Blocked, or the lock was busy.</td><td>Open AI Quota, resolve what it shows, run again: it continues where it stopped.</td></tr>
+      <tr><td>9</td><td>Another activation or recovery is running.</td><td>Wait for it, then run again.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- USE -->
+<section class="block" data-cat="use">
+  <h2>Read your quota <span class="tag">use</span></h2>
+  <ol>
+    <li>Open <b>AI Quota</b> from the Start Menu.</li>
+    <li>The <b>Desktop</b> cards are the Codex and Antigravity accounts signed in on this machine by default.</li>
+    <li>Each card shows the 5-hour window and the weekly quota. Antigravity is split into two groups: <i>Gemini Models</i> and <i>Claude and GPT models</i>.</li>
+    <li>Turn on <b>auto-refresh</b> in Settings so the numbers stay current. Auto-switch needs it too.</li>
+  </ol>
+</section>
+
+<section class="block" data-cat="use">
+  <h2>Accounts: add, re-login, hide, delete <span class="tag">use</span></h2>
+  <ul>
+    <li><b>Add account</b> — Codex, and from v0.2 Antigravity on an isolation-verified <code>agy</code> (1.6.3 or 1.6.4). Sign in in the window that opens. This is a <i>managed</i> account, kept in <code>profiles\</code>, which only your Windows user can open.</li>
+    <li><b>Register</b> — point AI Quota at a folder that already holds a login (Antigravity). It is read, never woken.</li>
+    <li><b>Re-login</b> — when a login expires. The new login is kept only if it is the same account.</li>
+    <li><b>Hide</b> (with a confirmation) and restore. <b>Manage</b> on the tab row opens the full account window.</li>
+    <li><b>Delete…</b> (a managed account) or <b>Remove from list…</b> (a registered folder), last in the card menu and in Manage. It cannot be undone. <i>Delete…</i> deletes the login folder and the account's history in AI Quota, but does not sign you out at the provider; <i>Remove from list…</i> never touches your folder. Close the <code>codex</code> and <code>agy</code> sessions of that account first.</li>
+  </ul>
+  <div class="note">After <code>agy</code> updates itself to a version not yet verified, profile cards stay unread until the isolation gate (V10) passes on that version.</div>
+</section>
+
+<section class="block" data-cat="use shim wake install">
+  <h2>Codex Desktop from the Microsoft Store <span class="tag">next version</span></h2>
+  <p><b>Not in the 0.2.2 download.</b> This is on <code>main</code> (PR #17) and comes with the next release.</p>
+  <ul>
+    <li>AI Quota finds <code>codex.exe</code> in this order: <code>%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\</code>, then the Microsoft Store package (<code>OpenAI.Codex_*</code>, <code>app\resources\codex.exe</code>). Quota reads then fall back to the <code>codex.exe</code> in PATH.</li>
+    <li>Codex Desktop <b>0.180.0-alpha.5.1</b> is added to the capability matrix for reads, the shim and wake.</li>
+    <li>If Codex Desktop moves or updates itself, turn the shim off and on again so the new path is recorded.</li>
+  </ul>
+</section>
+
+<!-- SHIM -->
+<section class="block" data-cat="shim use">
+  <h2>Route <code>codex</code> to the best account <span class="tag">shim</span></h2>
+  <ol>
+    <li>Have at least one <b>managed</b> Codex account.</li>
+    <li>In that card's menu, turn on <b>Auto-switch</b>. The picked account gets an accent on its card.</li>
+    <li>Turn the shim on: Settings → <b>Route <code>codex</code> through AI Quota</b>, or:
+      <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\bin\aq.exe" shim enable</pre><button>Copy</button></div></li>
+    <li><b>Open a new terminal</b>, so the new PATH is picked up. Every <code>codex</code> now runs with the picked account, or as itself when there is no pick.</li>
+  </ol>
+  <p>Without touching PATH:</p>
+  <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\bin\aq.exe" run codex -- --help</pre><button>Copy</button></div>
+  <p>Status and off:</p>
+  <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\bin\aq.exe" shim status</pre><button>Copy</button></div>
+  <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\bin\aq.exe" shim disable</pre><button>Copy</button></div>
+  <div class="note">In 0.2.2 only the Codex desktop bundle <b>0.179.0</b> is wrapped. The npm <code>codex</code> and any other version pass through unchanged.</div>
+</section>
+
+<section class="block" data-cat="shim trouble">
+  <h2>What happens when you type <code>codex</code>? <span class="tag">simulator</span></h2>
+  <p class="sub">Change the conditions and watch the path a <code>codex</code> call takes.</p>
+  <div class="sim">
+    <div class="toggles" id="toggles">
+      <label><input type="checkbox" id="t-shim" checked><span><b>Shim on</b><br><small>AI-Quota\bin is in the User PATH (new terminal)</small></span></label>
+      <label><input type="checkbox" id="t-real" checked><span><b>Real codex found</b><br><small>recorded by <code>aq shim enable</code></small></span></label>
+      <label><input type="checkbox" id="t-ver" checked><span><b>Real codex is 0.179.0</b><br><small>the Codex desktop bundle</small></span></label>
+      <label><input type="checkbox" id="t-auto" checked><span><b>Auto-switch on a managed account</b><br><small>and auto-refresh on</small></span></label>
+      <label><input type="checkbox" id="t-quota" checked><span><b>That account has quota left</b><br><small>above the switch floor</small></span></label>
+    </div>
+    <div>
+      <div class="flow" id="flow">
+        <div class="step" data-s="type"><span class="dot"></span>You type <code>codex</code></div>
+        <div class="step" data-s="npm"><span class="dot"></span>PATH finds another <code>codex</code> first: AI Quota is not involved</div>
+        <div class="step" data-s="shim"><span class="dot"></span><code>bin\codex.exe</code> (the shim) starts</div>
+        <div class="step" data-s="lookup"><span class="dot"></span>Looks up the real codex</div>
+        <div class="step" data-s="ver"><span class="dot"></span>Checks the version against the capability matrix</div>
+        <div class="step" data-s="pick"><span class="dot"></span>Asks the store for the pick (<code>aq pick codex</code>)</div>
+        <div class="step" data-s="run"><span class="dot"></span>Starts the real codex</div>
+      </div>
+      <div class="result" id="result"></div>
+    </div>
+  </div>
+</section>
+
+<!-- WAKE -->
+<section class="block" data-cat="wake">
+  <h2>Wake (optional) <span class="tag">wake</span></h2>
+  <p>For a managed account you opt in, AI Quota sends one small request when its quota window is idle, so the window starts early.</p>
+  <table>
+    <thead><tr><th>Provider</th><th>Version</th><th>Model used</th></tr></thead>
+    <tbody>
+      <tr><td>Codex</td><td>0.179.0</td><td><code>gpt-6.2-sol</code></td></tr>
+      <tr><td>Antigravity (Gemini group)</td><td><code>agy</code> 1.6.4</td><td><code>gemini-4-neon-low</code></td></tr>
+      <tr><td>Any other version</td><td>—</td><td>off</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>Wake runs <b>only when the application starts</b>. An opt-in, or a Yes in the re-enable dialog, takes effect at the next start.</li>
+    <li>The <b>Desktop</b> card and registered folders are never woken.</li>
+    <li>If a result cannot be told apart from your own use, wake pauses for that account and asks you.</li>
+  </ul>
+  <div class="note"><b>Do not quit AI Quota while a wake request is running.</b> The request ends with it; at the next start that wake is recorded as unknown and the account's wake is paused until you re-enable it in the dialog.</div>
+</section>
+
+<!-- CLI -->
+<section class="block" data-cat="cli">
+  <h2>Command line for scripts <span class="tag">cli</span></h2>
+  <table>
+    <thead><tr><th>Command</th><th>What it returns</th></tr></thead>
+    <tbody>
+      <tr><td><code>aq read</code></td><td>JSON with every card's quota. <code>--refresh</code> reads the providers first.</td></tr>
+      <tr><td><code>aq pick codex</code></td><td>The account <code>codex</code> would use. Exit 3 <code>no_candidate</code> when there is none (a Desktop login is never a candidate).</td></tr>
+      <tr><td><code>aq plan</code></td><td>Runway, next candidates and the next 5-hour reset.</td></tr>
+      <tr><td><code>aq run codex -- &lt;args&gt;</code></td><td>Runs codex through the pick, without the PATH entry.</td></tr>
+      <tr><td><code>aq shim enable | disable | status</code></td><td>Adds, removes or reports the User PATH entry.</td></tr>
+      <tr><td><code>aq activate &lt;version&gt;</code></td><td>Switches <code>bin\</code> to an installed version (0.2.1 or later).</td></tr>
+    </tbody>
+  </table>
+  <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\bin\aq.exe" read --refresh</pre><button>Copy</button></div>
+  <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\bin\aq.exe" pick codex</pre><button>Copy</button></div>
+</section>
+
+<!-- ROLLBACK / UNINSTALL -->
+<section class="block" data-cat="remove">
+  <h2>Go to another version <span class="tag">rollback</span></h2>
+  <div class="note"><b>There is no way back to 0.2.0 or older.</b> <code>aq activate</code> refuses them with exit 7 and changes nothing. After an upgrade, delete <code>versions\0.1.0</code> and <code>versions\0.2.0</code>: if the state is ever lost, <i>Start empty</i> in such an old window deletes your login folders.</div>
+  <p>Between 0.2.1 and 0.2.2 you can go both ways, if that version is still in <code>versions\</code>:</p>
+  <ol>
+    <li>Close AI Quota (window and tray).</li>
+    <li>Activate the other version:
+      <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\versions\0.2.2\aq.exe" activate 0.2.1</pre><button>Copy</button></div></li>
+  </ol>
+  <p>No restore is needed and no data is lost. Auto-switch and Wake are off afterwards. To go forward again: <code>versions\0.2.2\aq.exe activate 0.2.2</code>, or run <code>install.cmd</code>.</p>
+</section>
+
+<section class="block" data-cat="remove">
+  <h2>Uninstall <span class="tag">uninstall</span></h2>
+  <ol>
+    <li>Close the AI Quota window (and tray) and any <code>codex</code> started through the shim.</li>
+    <li>Double-click <code>%LOCALAPPDATA%\AI-Quota\bin\uninstall.cmd</code> and confirm.</li>
+    <li>It turns the shim off (your User PATH loses only the AI Quota entry), then removes the Start Menu shortcut, <code>bin\</code> and <code>versions\</code>.</li>
+  </ol>
+  <div class="note">Your data is <b>kept</b>: <code>state.db</code>, <code>settings.json</code>, <code>backups\</code>, <code>recovery\</code>, <code>profiles\</code>. Delete <code>%LOCALAPPDATA%\AI-Quota</code> yourself if you want them gone.</div>
+  <table>
+    <thead><tr><th>Exit</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td>Uninstalled (or nothing to do).</td></tr>
+      <tr><td>3</td><td>A program of AI Quota is still running: close it first.</td></tr>
+      <tr><td>4</td><td><code>aq shim disable</code> failed: nothing was deleted.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- TROUBLE -->
+<section class="block" data-cat="trouble shim">
+  <h2>Troubleshooting <span class="tag">troubleshooting</span></h2>
+  <table>
+    <thead><tr><th>You see</th><th>Why</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr><td><code>aq: the real codex was not found; enable the shim again in AI Quota</code> (exit 127)</td><td>The real codex path is recorded by <code>aq shim enable</code>; it was never run, or codex moved.</td><td>Turn the shim off and on again in Settings, or run <code>aq shim enable</code>.</td></tr>
+      <tr><td><code>codex</code> still uses the old account</td><td>The terminal was opened before the shim was turned on, or the npm <code>codex</code> comes first in PATH.</td><td>Open a new terminal; check <code>aq shim status</code> ("first in PATH").</td></tr>
+      <tr><td><code>aq pick codex</code> → <code>no_candidate</code></td><td>No managed Codex account with Auto-switch, or auto-refresh is off, or every account is under the floor.</td><td>Add a Codex account, turn on Auto-switch and auto-refresh.</td></tr>
+      <tr><td>Automation does nothing right after an upgrade</td><td>Every activation turns auto-switch and wake off.</td><td>Turn them on again for each account; wake starts at the next start of the app.</td></tr>
+      <tr><td>Antigravity profile cards are not read</td><td><code>agy</code> updated to a version that is not isolation-verified.</td><td>Wait for, or run, the V10 check on the new version.</td></tr>
+      <tr><td>Not read: Google asks you to verify this account</td><td>Google refuses the quota until you verify the account. Before 0.2.2 the card said "Read failed: CLI error".</td><td>Start <code>agy</code> with that login and open its verification link. Check that the page is on <code>accounts.google.com</code>. Quit <code>agy</code> without sending a prompt, then Refresh. For a card other than Desktop, first set <code>USERPROFILE</code> to its login folder and <code>AGY_CLI_FORCE_FILE_TOKEN_STORAGE</code> to <code>true</code> in that terminal.</td></tr>
+      <tr><td>Manage says <i>Cleanup pending</i></td><td>A deletion was interrupted or could not be finished.</td><td>Close the programs that use that login and start AI Quota again.</td></tr>
+      <tr><td>Wake is paused for an account</td><td>The app was quit during a wake, or a result looked like your own use.</td><td>Re-enable it in the dialog; it applies at the next start.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="block" data-cat="install use remove trouble">
+  <h2>Where the data is <span class="tag">reference</span></h2>
+  <p><code>%LOCALAPPDATA%\AI-Quota</code>: <code>state.db</code>, <code>settings.json</code>, <code>capability-overrides.json</code> (can only turn capabilities off), <code>backups\</code>, <code>recovery\&lt;id&gt;\</code> (never deleted automatically), <code>profiles\</code> (managed logins; only your Windows user can open it), <code>versions\</code>, <code>bin\</code>.</p>
+</section>
+
+<div class="empty hidden" id="empty">Nothing matches. Try another word, or pick <b>All</b>.</div>
+</main>
+<footer>AI Quota 0.2.2 · release <code>v0.2.2</code> · github.com/LonguniBIM/AgentRouter</footer>
+
+<script>
+(function () {
+  // ---------- architecture details ----------
+  const D = {
+    zip: ['Release zip', 'ai-quota-0.2.2-windows-x64.zip from the GitHub release v0.2.2. Holds aq-gui.exe, aq.exe, codex.exe, capability-matrix.json, install.cmd/.ps1, uninstall.cmd, VERSION, SHA256SUMS and the release notes. No profiles or credentials.', ['zip-install']],
+    install: ['install.cmd', 'Checks every file against SHA256SUMS, copies the package into versions\\0.2.2\\, runs that copy\'s aq.exe activate 0.2.2, adds the Start Menu shortcut and opens the window. Does not change PATH.', ['zip-install', 'install-versions']],
+    uninstall: ['uninstall.cmd', 'Installed as bin\\uninstall.cmd. Refuses while AI Quota runs (exit 3), runs aq shim disable (exit 4 if that fails, nothing deleted), then removes the shortcut, bin\\ and versions\\. Keeps your data.', []],
+    versions: ['versions\\', 'One folder per installed build, for example 0.2.1 and 0.2.2. The activation switches between them without copying data. Delete 0.1.0 and 0.2.0 after an upgrade.', ['install-versions', 'versions-bin']],
+    bin: ['bin\\ (junction)', 'Points at the active version folder. The Start Menu shortcut and the PATH entry use bin\\, so they follow a version change. Switched only by the activation procedure, which also turns auto-switch and wake off.', ['versions-bin', 'bin-gui', 'bin-shim']],
+    gui: ['aq-gui.exe', 'The window and the tray icon. Reads quota on a cadence, shows the cards, holds Add account, Re-login, Hide, Delete, Manage, Auto-switch, wake opt-ins and the shim switch. Wake runs only at start-up.', ['bin-gui', 'gui-state', 'gui-cli']],
+    shim: ['codex.exe (shim) and aq.exe', 'The shim is the same router as aq run codex. It asks the store for the pick and starts the real codex with that account\'s profile, or as itself when there is no pick. aq.exe is the command line: read, pick, plan, run, activate, shim.', ['bin-shim', 'shim-state', 'shim-codex', 'path-shim']],
+    state: ['state.db and settings.json', 'The store: quota samples, accounts, generations, the current pick, wake gates and a log without e-mails or tokens. settings.json holds the interval, auto-refresh, floors, working hours and the real codex path.', ['gui-state', 'shim-state']],
+    profiles: ['profiles\\', 'Managed logins made by Add account, one folder per card. Protected DACL: only your Windows user. Never packaged, never printed.', ['profiles-cli']],
+    path: ['User PATH', 'Untouched by the installer. aq shim enable puts %LOCALAPPDATA%\\AI-Quota\\bin first; aq shim disable (and uninstall) remove only that entry. Verified byte-identical after a full round trip (D67).', ['path-shim']],
+    cli: ['codex and agy CLIs', 'AI Quota reads quota through read-only calls: Codex account/read and account/rateLimits/read; agy login --status and usage --json. Wake is the only call that uses quota, and only when opted in.', ['gui-cli', 'profiles-cli']],
+    realcodex: ['Real codex 0.179.0', 'The Codex desktop bundle. In 0.2.2 only this version is wrapped by the shim; other versions and the npm codex pass through unchanged.', ['shim-codex']],
+    default: ['Desktop login', 'Your normal sign-in on this machine. Shown as the Desktop card. Read, but never a routing candidate and never woken.', []]
+  };
+  const svg = document.querySelector('svg.arch');
+  const detail = document.getElementById('detail');
+  function select(n) {
+    svg.querySelectorAll('.node').forEach(g => g.classList.toggle('sel', g.dataset.n === n));
+    svg.querySelectorAll('.edge').forEach(e => e.classList.toggle('hot', D[n][2].includes(e.dataset.e)));
+    detail.innerHTML = '<h3></h3><p></p>';
+    detail.querySelector('h3').textContent = D[n][0];
+    detail.querySelector('p').textContent = D[n][1];
+  }
+  svg.querySelectorAll('.node').forEach(g => {
+    g.addEventListener('click', () => select(g.dataset.n));
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(g.dataset.n); } });
+  });
+
+  // ---------- install stepper ----------
+  const S = [
+    ['Download', 'Open <b>github.com/LonguniBIM/AgentRouter/releases/tag/v0.2.2</b> and download <code>ai-quota-0.2.2-windows-x64.zip</code> from Assets.'],
+    ['Extract', 'Extract the zip to a folder, for example <code>Downloads\\ai-quota-0.2.2</code>.'],
+    ['Close AI Quota', 'Close the window <b>and</b> the tray icon. Otherwise the installer stops with exit 3.'],
+    ['Run install.cmd', 'Double-click <code>install.cmd</code>. It checks the files, copies them to <code>versions\\0.2.2\\</code> and activates that version.'],
+    ['Window opens', 'The Start Menu now has <b>AI Quota</b>, and the window opens. After an upgrade turn Auto-switch and Wake on again for each account.'],
+    ['Optional: shim', 'If you want <code>codex</code> routed, turn on the shim (see "Route codex"). Nothing changes in PATH until then.']
+  ];
+  let cur = 0;
+  const stepper = document.getElementById('stepper'), body = document.getElementById('stepBody');
+  function draw() {
+    stepper.innerHTML = '';
+    S.forEach((s, i) => {
+      const b = document.createElement('button');
+      b.textContent = (i + 1) + '. ' + s[0];
+      b.className = i === cur ? 'cur' : (i < cur ? 'done' : '');
+      b.onclick = () => { cur = i; draw(); };
+      stepper.appendChild(b);
+    });
+    body.innerHTML = '<p>' + S[cur][1] + '</p>';
+    const nav = document.createElement('div');
+    nav.style.cssText = 'display:flex;gap:8px;margin-top:10px';
+    [['← Back', -1], ['Next →', 1]].forEach(([t, d]) => {
+      const b = document.createElement('button');
+      b.textContent = t; b.className = 'chip';
+      b.disabled = (cur + d < 0 || cur + d >= S.length);
+      b.onclick = () => { cur += d; draw(); };
+      nav.appendChild(b);
+    });
+    body.appendChild(nav);
+  }
+  draw();
+
+  // ---------- shim simulator ----------
+  const ids = ['shim', 'real', 'ver', 'auto', 'quota'];
+  const res = document.getElementById('result');
+  function sim() {
+    const v = Object.fromEntries(ids.map(k => [k, document.getElementById('t-' + k).checked]));
+    const on = new Set(['type']); let r, cls;
+    if (!v.shim) { on.add('npm'); r = 'codex runs as usual, with your Desktop login. AI Quota is not involved.'; cls = 'pass'; }
+    else {
+      on.add('shim'); on.add('lookup');
+      if (!v.real) { r = 'aq: the real codex was not found; enable the shim again in AI Quota — exit 127.'; cls = 'bad'; }
+      else {
+        on.add('ver');
+        if (!v.ver) { on.add('run'); r = 'Not 0.179.0: the real codex runs unchanged (pass-through).'; cls = 'pass'; }
+        else {
+          on.add('pick'); on.add('run');
+          if (v.auto && v.quota) { r = 'codex runs with the picked managed account (the card with the accent).'; cls = 'ok'; }
+          else { r = 'No pick (no_candidate): the real codex runs as itself, with your Desktop login.'; cls = 'pass'; }
+        }
+      }
+    }
+    document.querySelectorAll('#flow .step').forEach(s => s.classList.toggle('on', on.has(s.dataset.s)));
+    res.textContent = r; res.className = 'result ' + cls;
+    ['real', 'ver', 'auto', 'quota'].forEach(k => document.getElementById('t-' + k).disabled = !v.shim);
+    document.getElementById('t-quota').disabled = !v.shim || !v.auto;
+  }
+  ids.forEach(k => document.getElementById('t-' + k).addEventListener('change', sim));
+  sim();
+
+  // ---------- copy buttons ----------
+  document.querySelectorAll('.cmd button').forEach(b => b.addEventListener('click', () => {
+    const t = b.previousElementSibling.textContent;
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(
+      () => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1200); },
+      () => { const r = document.createRange(); r.selectNodeContents(b.previousElementSibling); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
+  }));
+
+  // ---------- search and filter ----------
+  const q = document.getElementById('q'), blocks = [...document.querySelectorAll('section.block')];
+  const count = document.getElementById('count'), empty = document.getElementById('empty');
+  let cat = 'all';
+  const textNodes = new Map();
+  function clearMarks(root) {
+    root.querySelectorAll('mark').forEach(m => m.replaceWith(document.createTextNode(m.textContent)));
+    root.normalize();
+  }
+  function markIn(root, term) {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: n => (n.parentNode.closest('script,style,svg,button,#detail,#stepper,#flow,#result') || !n.nodeValue.trim()) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    const list = []; while (w.nextNode()) list.push(w.currentNode);
+    const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    list.forEach(n => {
+      if (!re.test(n.nodeValue)) return; re.lastIndex = 0;
+      const f = document.createDocumentFragment(); let last = 0, m;
+      while ((m = re.exec(n.nodeValue))) {
+        f.append(n.nodeValue.slice(last, m.index));
+        const mk = document.createElement('mark'); mk.textContent = m[0]; f.append(mk);
+        last = m.index + m[0].length;
+      }
+      f.append(n.nodeValue.slice(last)); n.replaceWith(f);
+    });
+  }
+  function apply() {
+    const term = q.value.trim().toLowerCase();
+    let shown = 0;
+    blocks.forEach(b => {
+      clearMarks(b);
+      const inCat = cat === 'all' || b.dataset.cat.split(' ').includes(cat);
+      let hit = !term || b.textContent.toLowerCase().includes(term);
+      if (b.hasAttribute('data-keep') && term) {
+        hit = Object.entries(D).some(([k, d]) => (d[0] + ' ' + d[1]).toLowerCase().includes(term));
+      }
+      const vis = inCat && hit;
+      b.classList.toggle('hidden', !vis);
+      if (vis) { shown++; if (term) markIn(b, term); }
+    });
+    // highlight diagram boxes that match
+    svg.querySelectorAll('.node').forEach(g => {
+      const d = D[g.dataset.n];
+      g.classList.toggle('dim', !!term && !(d[0] + ' ' + d[1] + ' ' + g.textContent).toLowerCase().includes(term));
+    });
+    empty.classList.toggle('hidden', shown > 0);
+    count.textContent = shown + ' of ' + blocks.length + ' sections';
+  }
+  let t; q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(apply, 120); });
+  document.getElementById('chips').addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    cat = b.dataset.cat;
+    document.querySelectorAll('#chips .chip').forEach(c => c.setAttribute('aria-pressed', c === b));
+    apply();
+  });
+  document.addEventListener('keydown', e => { if (e.key === '/' && document.activeElement !== q) { e.preventDefault(); q.focus(); } });
+  apply();
+})();
+</script>
+</body>
+</html>
