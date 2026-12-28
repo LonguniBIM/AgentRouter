@@ -1271,13 +1271,15 @@ fn t48_release_upgrade_from_the_v0_2_0_package_and_no_way_back() {
     assert_eq!(units(VERSION), n);
 }
 
-/// A patch release over the real v0.2.1 package, back to it, and on again: the same state format,
+/// This version over a released v0.2 package (0.2.1 or later), back to it, and on again: the same state format,
 /// so every account stays readable. Each activation leaves automation suspended.
 #[test]
 #[ignore = "M8 end to end on the release package: scripts/m8-e2e.ps1"]
-fn t48_release_v0_2_1_and_this_version_both_ways() {
-    let old =
-        std::env::var_os("AQ_PATCH_RELEASE_DIR").expect("AQ_PATCH_RELEASE_DIR: the v0.2.1 package");
+fn t48_release_an_earlier_patch_and_this_version_both_ways() {
+    let old = std::env::var_os("AQ_PATCH_RELEASE_DIR").expect("AQ_PATCH_RELEASE_DIR: that package");
+    let from = std::fs::read_to_string(std::path::Path::new(&old).join("VERSION")).unwrap();
+    let from = from.trim();
+    assert_ne!(from, VERSION);
     let lab = seeded();
     let root = lab.cfg.root.clone();
     let units = |v: &str| {
@@ -1290,11 +1292,11 @@ fn t48_release_v0_2_1_and_this_version_both_ways() {
     };
     let o = install_cmd(&lab, std::path::Path::new(&old));
     assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
-    assert_eq!(units("0.2.1"), 3);
+    assert_eq!(units(from), 3);
 
     let o = install_cmd(&lab, &release_dir());
     assert_eq!(o.code, 0, "{} {}", o.stdout, o.stderr);
-    for (n, v) in [VERSION, "0.2.1", VERSION].into_iter().enumerate() {
+    for (n, v) in [VERSION, from, VERSION].into_iter().enumerate() {
         if n > 0 {
             let o = aq_of(&lab, v, &["activate", v]);
             assert_eq!(o.code, 0, "{v}: {} {}", o.stdout, o.stderr);

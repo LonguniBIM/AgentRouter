@@ -1,0 +1,26 @@
+[
+  {
+    "emittedAtMs": 1798427490578,
+    "method": "remoteControl/status/changed",
+    "params": {
+      "environmentId": null,
+      "installationId": "redacted-1",
+      "serverName": "<host>",
+      "status": "disabled"
+    }
+  },
+  {
+    "emittedAtMs": 1798427492408,
+    "method": "skills/changed",
+    "params": {}
+  },
+  {
+    "emittedAtMs": 1798427492872,
+    "method": "account/updated",
+    "params": {
+      "authMode": "chatgpt",
+      "planType": "team",
+      "reason": "workspaceRoutingReady"
+    }
+  }
+]

@@ -1,12 +1,14 @@
-# AI Quota 0.2.2 — release notes
+# AI Quota 0.2.3 — release notes
 
 AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. From v0.2 it can also route `codex` to the account with the most quota left, and start an idle quota window early (wake). Design: SPEC and PLAN 5.12 (amendments A1–A11).
 
-**Read before you upgrade from 0.2.0 or older: there is no way back to them.** See [Rollback](#rollback). Between 0.2.1 and 0.2.2 you can go both ways.
+**Read before you upgrade from 0.2.0 or older: there is no way back to them.** See [Rollback](#rollback). Between 0.2.1, 0.2.2 and 0.2.3 you can go both ways.
 
-## After v0.2.2 (not released yet)
+## New in v0.2.3
 
-- **Codex Desktop from the Microsoft Store** (PR #17). AI Quota looks for `codex.exe` in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\` first, then in the installed `OpenAI.Codex_*` package. Codex Desktop 0.180.0-alpha.5.1 is added to the capability matrix.
+- **Codex Desktop from the Microsoft Store.** AI Quota looks for `codex.exe` in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\` first, then in the installed `OpenAI.Codex_*` package. Of several installed packages it takes the newest.
+- **Codex 0.180.0-alpha.5.1** is supported: reading, wake (`gpt-6.2-sol`) and the shim were checked with the real program.
+- **After the Store updates Codex Desktop, turn the shim off and on again.** Each Store version has its own folder, so the recorded path is gone: until then `codex` prints one line starting `aq: ` and exits 127. A new Codex version is only read, and passes through the shim unchanged, until it has been checked. If you also have the classic Codex Desktop, AI Quota uses that one.
 
 ## New in v0.2.2
 
@@ -30,11 +32,11 @@ AI Quota shows the Codex and Antigravity quota of many accounts on one Windows d
 
 - **Accounts.** Add account for Antigravity too, on an isolation-verified `agy` (1.6.3 or 1.6.4). Re-login for both providers: a new login is kept only if it is the same account. Hide (with a confirmation) and restore, and a full Manage window from the tab row.
 - **The `codex` shim.** The package ships `codex.exe`, installed as `bin\codex.exe`. It is **off** after install. Turn it on with the **Route `codex` through AI Quota** switch in Settings, or `aq shim enable`; this adds `%LOCALAPPDATA%\AI-Quota\bin` to your User PATH, and touches no other entry. Every `codex` you start then runs with the account AI Quota picked, or as itself when there is no pick. `aq shim disable` takes the entry out again; `aq shim status` says where things stand.
-  - Only the Codex desktop bundle 0.179.0 is wrapped. The npm `codex` and any other version pass through unchanged.
+  - Only Codex Desktop 0.179.0 and, from v0.2.3, 0.180.0-alpha.5.1 are wrapped. The npm `codex` and any other version pass through unchanged.
   - `aq run codex -- <args>` does the same without the PATH entry.
   - If the real `codex` cannot be started, the shim prints one line starting `aq: ` and exits 127.
 - **Auto-switch.** "Auto-switch" in the card menu of a managed Codex account lets AI Quota pick that account for `codex`. It needs auto-refresh on (the window says so). With an opt-in, the target is read every minute while its 5-hour window is under 25 %, otherwise every 5 minutes; other accounts every 15 minutes. The picked account has an accent on its card.
-- **Wake.** For a managed account you opt in, AI Quota sends one small request when its quota window is idle, so the window starts early. It is on for Codex 0.179.0 (`gpt-6.2-sol`) and `agy` 1.6.4 (Gemini group, `gemini-4-neon-low`), and off for every other version. The `Desktop` card and registered folders are never woken.
+- **Wake.** For a managed account you opt in, AI Quota sends one small request when its quota window is idle, so the window starts early. It is on for Codex 0.179.0 and, from v0.2.3, 0.180.0-alpha.5.1 (`gpt-6.2-sol`) and `agy` 1.6.4 (Gemini group, `gemini-4-neon-low`), and off for every other version. The `Desktop` card and registered folders are never woken.
   - Wake runs only when the application starts. An opt-in, or a Yes in the re-enable dialog, takes effect at the next start.
   - **If you quit AI Quota while a wake request is running**, the request ends with it. At the next start that wake is recorded as unknown and the account's wake is paused until you re-enable it in the dialog (D55).
   - If a result cannot be told apart from your own use, wake pauses for that account and asks you.
@@ -62,13 +64,13 @@ The package holds no profiles, credentials, session copies or fixtures.
 
 Extract the zip, then double-click **`install.cmd`** in the extracted folder. It:
 1. checks every file against `SHA256SUMS`;
-2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.2\`;
-3. runs that copy's `aq.exe activate 0.2.2` (the activation procedure, SPEC §6.7);
+2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.3\`;
+3. runs that copy's `aq.exe activate 0.2.3` (the activation procedure, SPEC §6.7);
 4. adds an **AI Quota** shortcut to the Start Menu, pointing at `%LOCALAPPDATA%\AI-Quota\bin\aq-gui.exe`, and opens the window.
 
 The same steps upgrade any older install: your accounts, logins and settings are kept. **Every activation turns auto-switch and wake off for every account**: note which ones are on before you upgrade, and turn them on again after it.
 
-After the upgrade, **delete the older folders under `%LOCALAPPDATA%\AI-Quota\versions\`** (`0.1.0`, `0.2.0`; `0.2.1` can stay) and older extracted packages, so that no older window can be started by mistake.
+After the upgrade, **delete the older folders under `%LOCALAPPDATA%\AI-Quota\versions\`** (`0.1.0`, `0.2.0`; `0.2.1` and `0.2.2` can stay) and older extracted packages, so that no older window can be started by mistake.
 
 If an older version left a **state recovery** unfinished, finish it with this version: open the window and choose *Rebuild from the saved copies*. Do not start the older version again.
 

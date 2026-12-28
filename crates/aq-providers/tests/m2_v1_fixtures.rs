@@ -229,13 +229,25 @@ fn v1_real_agy_fixtures_match_their_raw_fields() {
 
 #[test]
 fn v1_full_codex_v2_schema_bundle_is_committed_with_the_fixtures() {
-    let p = root().join("codex/0.179.0/schema").join(SCHEMA_BUNDLE);
-    let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-    let hex: String = Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    assert_eq!(hex, SCHEMA_BUNDLE_SHA256);
+    for (version, want) in [
+        ("0.179.0", SCHEMA_BUNDLE_SHA256),
+        (
+            "0.180.0-alpha.5.1",
+            "68b720a428fddd590266098214a1c7708ffdab8c9ca26e57c4af2e118e03ad57",
+        ),
+    ] {
+        let p = root()
+            .join("codex")
+            .join(version)
+            .join("schema")
+            .join(SCHEMA_BUNDLE);
+        let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        let hex: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, want, "{version}");
+    }
 }
 
 #[test]

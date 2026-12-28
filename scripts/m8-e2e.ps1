@@ -13,7 +13,7 @@ param(
     [switch]$SkipPackage,     # reuse dist\ and target\package as they are
     [string]$PreviousRelease, # folder of the v0.2.0 package
     [string]$PreviousDriver,  # aq-e2e-driver.exe built from v0.2.0
-    [string]$PatchRelease     # folder of the v0.2.1 package: upgrade from it and back
+    [string]$PatchRelease     # folder of a released v0.2.1+ package: upgrade from it and back
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -36,8 +36,8 @@ if ($PreviousRelease) {
 if ($PatchRelease) {
     $env:AQ_PATCH_RELEASE_DIR = (Resolve-Path $PatchRelease).Path
 } else {
-    Write-Warning 'No -PatchRelease: the upgrade from v0.2.1 and back is skipped.'
-    $skip += @('--skip', 't48_release_v0_2_1_and_this_version_both_ways')
+    Write-Warning 'No -PatchRelease: the upgrade from an earlier patch and back is skipped.'
+    $skip += @('--skip', 't48_release_an_earlier_patch_and_this_version_both_ways')
 }
 $t62 = $PreviousRelease -and $PreviousDriver
 if ($t62) {
