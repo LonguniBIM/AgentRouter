@@ -421,8 +421,11 @@ impl App {
         };
         let best = rec.badge.as_deref().and_then(describe);
         let tip = match &best {
-            Some(t) => format!("AI Quota\nCodex: {t}"),
-            None => "AI Quota\nCodex: no eligible account".into(),
+            Some(t) => format!("AI Quota v{}\nCodex: {t}", env!("CARGO_PKG_VERSION")),
+            None => format!(
+                "AI Quota v{}\nCodex: no eligible account",
+                env!("CARGO_PKG_VERSION")
+            ),
         };
         if tip != self.last_tip {
             self.shell.tooltip(&tip);
@@ -469,8 +472,17 @@ impl App {
             theme::strong(19.0),
             theme::TEXT,
         );
+        let (ver, _) = ink.text(
+            "version",
+            pos2(t.max.x + 8.0, rect.min.y + 6.5),
+            Align2::LEFT_TOP,
+            80.0,
+            concat!("v", env!("CARGO_PKG_VERSION")),
+            theme::regular(12.0),
+            theme::MUTED,
+        );
         // Right: the recommended account.
-        let room = rect.max.x - t.max.x - 24.0;
+        let room = rect.max.x - ver.max.x - 24.0;
         let best: Option<&Card> = b.cards.iter().find(|c| c.recommended);
         let (text, color) = match best {
             Some(c) => {

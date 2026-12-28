@@ -255,6 +255,7 @@ fn settings(app: &App, ui: &mut Ui) -> Then {
             .as_ref()
             .map_or_else(|| "not set".into(), |p| p.display().to_string());
         for line in [
+            format!("Version: {}", env!("CARGO_PKG_VERSION")),
             format!("Entry: {}", s.entry.display()),
             format!("First in PATH: {}", yes(s.first)),
             format!("Shim present: {}", yes(s.shim_present)),
