@@ -11,4 +11,4 @@ Amendment A14 (D84, Q94), SPEC/PLAN 5.15. A launch with a target, through the sh
 
 ## Open
 
-- **V6b, the interactive start** of the real `codex` in a managed login folder. It needs the Owner's terminal: `target\release\aq.exe run codex` from this branch, then quit without sending a prompt. It is a condition of the release.
+- **V6b, the interactive start** of the real `codex` in a managed login folder (Owner): **PASS for 0.179.0** on 2026-12-29 (`target\release\aq.exe run codex`; `codex` opened as the routed account, with the switch on its command line, and the log of the background server was not touched). **Open for 0.180.0-alpha.5.1.** A first try showed the sign-in screen instead: AI Quota was closed, so its last read was too old, and `codex` passed through to `~/.codex`, which has no login. This is the behaviour of SPEC §4.3; the guide now says to keep AI Quota running.

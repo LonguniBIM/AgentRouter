@@ -1,8 +1,12 @@
-# AI Quota 0.2.5 — release notes
+# AI Quota 0.2.6 — release notes
 
-AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. From v0.2 it can also route `codex` to the account with the most quota left, and start an idle quota window early (wake). Design: SPEC and PLAN 5.14 (amendments A1–A13).
+AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. From v0.2 it can also route `codex` to the account with the most quota left, and start an idle quota window early (wake). Design: SPEC and PLAN 5.15 (amendments A1–A14).
 
 **Read before you upgrade from 0.2.0 or older: there is no way back to them.** See [Rollback](#rollback). Between any two versions from 0.2.1 on you can go both ways.
+
+## New in v0.2.6
+
+- **`codex` opens again when AI Quota routes it.** The interactive `codex` ended with `app server did not become ready` and `path must be shorter than SUN_LEN`, because the path of a managed login folder is too long for its shared background server. AI Quota now starts a routed `codex` without that server, by putting `--disable daemon_auto_start` before your arguments. You no longer need `--no-daemon`. With your own login nothing changes.
 
 ## New in v0.2.5
 
@@ -73,8 +77,8 @@ The package holds no profiles, credentials, session copies or fixtures.
 
 Extract the zip, then double-click **`install.cmd`** in the extracted folder. It:
 1. checks every file against `SHA256SUMS`;
-2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.5\`;
-3. runs that copy's `aq.exe activate 0.2.5` (the activation procedure, SPEC §6.7);
+2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.6\`;
+3. runs that copy's `aq.exe activate 0.2.6` (the activation procedure, SPEC §6.7);
 4. adds an **AI Quota** shortcut to the Start Menu, pointing at `%LOCALAPPDATA%\AI-Quota\bin\aq-gui.exe`, and opens the window.
 
 The same steps upgrade any older install: your accounts, logins and settings are kept. **Every activation turns auto-switch and wake off for every account**: note which ones are on before you upgrade, and turn them on again after it.
@@ -113,6 +117,7 @@ From 0.2.1 on, going to another version of the same major is the same activation
 
 ## Known limits
 
+- `codex app-server daemon start` and `codex remote-control` still fail in a managed login folder. Use them with your own login: set `AQ_BYPASS` to `1` in that terminal first.
 - A program that only knows the path of a login folder, and has nothing open in it, does not prevent a deletion.
 - A power loss was not tested.
 - A managed or registered Codex account was not part of the read-only check against the real CLIs.
