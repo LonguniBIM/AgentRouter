@@ -1065,14 +1065,22 @@ impl Worker {
         }
     }
 
+    /// D81, for the programs that the account flows start.
+    fn follow_codex(&mut self) {
+        if let Some(c) = self.cfg.follow_codex() {
+            self.cfg = Arc::new(c);
+        }
+    }
+
     fn spawn_register(
-        &self,
+        &mut self,
         rt: &Runtime,
         provider: Provider,
         dir: PathBuf,
         cancel: Cancel,
         tx: mpsc::UnboundedSender<FlowMsg>,
     ) {
+        self.follow_codex();
         let (cfg, codex, agy) = (self.cfg.clone(), rt.codex.clone(), rt.agy.clone());
         let accounts = rt.store.accounts().unwrap_or_default();
         tokio::spawn(async move {
@@ -1109,12 +1117,13 @@ impl Worker {
     }
 
     fn spawn_add(
-        &self,
+        &mut self,
         rt: &Runtime,
         provider: Provider,
         cancel: Cancel,
         tx: mpsc::UnboundedSender<FlowMsg>,
     ) -> Result<(), FlowError> {
+        self.follow_codex();
         match provider {
             Provider::Codex => {
                 self.cfg
@@ -1172,12 +1181,13 @@ impl Worker {
 
     /// Re-login (§5.4): records `g<N+1>` unpromoted, creates it, and logs in there.
     fn spawn_relogin(
-        &self,
+        &mut self,
         rt: &Runtime,
         id: &str,
         cancel: Cancel,
         tx: mpsc::UnboundedSender<FlowMsg>,
     ) -> Result<Provider, FlowError> {
+        self.follow_codex();
         let a = rt
             .store
             .account(id)

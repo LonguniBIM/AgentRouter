@@ -8,7 +8,8 @@ mod common;
 
 use aq_shim::capabilities::{Cli, Matrix};
 use aq_shim::path_entry::{self, Change, Memory, PathStore, Value};
-use aq_shim::{resolve, setup};
+use aq_shim::resolve::{self, Desktop};
+use aq_shim::setup;
 use aq_store::DataRoot;
 use aq_store::settings::Settings;
 use std::path::{Path, PathBuf};
@@ -40,6 +41,11 @@ fn version_of<'a>(
             None => Err(format!("version {v} is not in the capability matrix")),
         }
     }
+}
+
+/// The stored real `codex`, with no Codex Desktop to follow it to.
+fn stored(root: &DataRoot) -> Option<PathBuf> {
+    resolve::real_codex(root.path(), &Desktop::default()).map(|r| r.path)
 }
 
 struct Root {
@@ -156,7 +162,7 @@ fn t41_npm_codex_and_the_shim_itself_are_never_the_real_binary() {
         let mut s = Settings::load(&r.root).unwrap().settings();
         s.real_codex_path = Some(bad.to_string_lossy().into_owned());
         s.save(&r.root).unwrap();
-        assert_eq!(resolve::stored_real_codex(rp), None);
+        assert_eq!(resolve::real_codex(rp, &Desktop::default()), None);
     }
 }
 
@@ -186,11 +192,8 @@ fn t41_enable_prefers_the_desktop_bundle_and_checks_the_matrix() {
         (desktop.as_path(), "0.179.0")
     );
     assert_eq!(en.change, Change::Added);
-    assert_eq!(
-        resolve::stored_real_codex(r.root.path()),
-        Some(desktop.clone())
-    );
-    let st = setup::status(&r.root, &s);
+    assert_eq!(stored(&r.root), Some(desktop.clone()));
+    let st = setup::status(&r.root, &s, &Desktop::default());
     assert!(st.first && st.shim_present);
 
     // A version the matrix does not list, or lists without a verified read: refused, and
@@ -208,7 +211,7 @@ fn t41_enable_prefers_the_desktop_bundle_and_checks_the_matrix() {
         assert!(err.contains(v), "{err}");
         assert_eq!(text(&s2), r"C:\Tools");
     }
-    assert_eq!(resolve::stored_real_codex(r.root.path()), Some(desktop));
+    assert_eq!(stored(&r.root), Some(desktop));
 
     assert_eq!(setup::disable(&r.root, &s).unwrap(), Change::Removed);
     assert_eq!(text(&s), r"C:\Tools");
@@ -231,5 +234,5 @@ fn t41_enable_without_the_shim_binary_changes_nothing() {
         .is_err()
     );
     assert_eq!(text(&s), r"C:\Tools");
-    assert_eq!(resolve::stored_real_codex(r.root.path()), None);
+    assert_eq!(stored(&r.root), None);
 }

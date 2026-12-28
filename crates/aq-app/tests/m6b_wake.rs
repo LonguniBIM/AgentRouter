@@ -1079,3 +1079,108 @@ impl RefreshIn for Runtime {
         self.refresh_all(None);
     }
 }
+
+// ---------------------------------------------------------------- T63
+
+/// The lab's `codex` as Codex Desktop from the Microsoft Store, package version `v`.
+fn store_codex(r: &Rig, v: &str) -> PathBuf {
+    let exe = r
+        .lab
+        .dir
+        .join(format!(r"WindowsApps\OpenAI.Codex_{v}_x64__2p2nqsd0c76g0"))
+        .join(r"app\resources\codex.exe");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::copy(r.lab.dir.join(r"bin\codex.exe"), &exe).unwrap();
+    std::fs::copy(
+        r.lab.dir.join(r"bin\codex.version"),
+        exe.with_extension("version"),
+    )
+    .unwrap();
+    exe
+}
+
+fn on_store_codex(r: &mut Rig, v: &str) -> PathBuf {
+    let exe = store_codex(r, v);
+    r.clock.exe_moved(&r.lab.dir.join(r"bin\codex.exe"), &exe);
+    r.lab.cfg.codex = Some(exe.clone());
+    r.lab.cfg.desktop = aq_shim::resolve::Desktop {
+        classic: None,
+        packages: aq_shim::resolve::Packages::Folder(r.lab.dir.join("WindowsApps")),
+    };
+    exe
+}
+
+/// What a Store update does: the old folder goes, a new one is there.
+fn store_update(r: &Rig, old: &Path, v: &str) -> PathBuf {
+    // As the Store does, once the last process of the old one has ended.
+    wait_for("the old codex to end", 10, || {
+        std::fs::remove_dir_all(old.ancestors().nth(3).unwrap()).is_ok()
+    });
+    let new = store_codex(r, v);
+    r.clock.exe_moved(old, &new);
+    new
+}
+
+fn read_by(r: &Rig) -> (String, String) {
+    r.db()
+        .query_row(
+            "SELECT attempt_status, binary_path FROM unit_state WHERE unit = ?1",
+            [CX],
+            |x| Ok((x.get(0)?, x.get(1)?)),
+        )
+        .unwrap()
+}
+
+/// D81: the window goes on reading, without a restart, and binds the reads to the new program.
+#[test]
+fn t63_a_running_window_follows_a_store_update() {
+    let mut r = Rig::new();
+    let old = on_store_codex(&mut r, "9.0.0.0");
+    r.codex(CX, 1, &codex_doc(1, 20, json!("$now+9000"), 40.0));
+    let mut a = r.begin();
+    r.settle(&mut a);
+    assert_eq!(read_by(&r), ("ok".into(), old.display().to_string()));
+
+    let new = store_update(&r, &old, "26.0.0.0");
+    r.clock.advance(MIN);
+    {
+        let _g = r.tk.enter();
+        a.rt.refresh_all(None);
+    }
+    r.settle(&mut a);
+    assert_eq!(read_by(&r), ("ok".into(), new.display().to_string()));
+}
+
+/// D81: an update during an idle check or a claimed wake sends nothing; the next refresh reads
+/// with the new program.
+#[test]
+fn t63_an_update_during_an_idle_check_or_a_claimed_wake_sends_nothing() {
+    for claimed in [false, true] {
+        let mut r = Rig::new();
+        let old = on_store_codex(&mut r, "9.0.0.0");
+        let home = r.codex(CX, 1, &codex_idle(1));
+        let mut a = r.begin();
+        let e = if claimed {
+            r.until_prepared(&mut a)
+        } else {
+            r.run_until(&mut a, |e| {
+                matches!(e, Event::Wake(WakeEvent::ConfirmDue(..)))
+            })
+            .expect("a second read")
+        };
+        let new = store_update(&r, &old, "26.0.0.0");
+        r.handle(&mut a, e);
+        r.settle(&mut a);
+        assert_eq!(sends(&home).len(), 0, "claimed: {claimed}");
+        assert!(!r.rows().contains(&"done".to_string()));
+
+        r.clock.advance(MIN);
+        {
+            let _g = r.tk.enter();
+            a.rt.refresh_all(None);
+        }
+        r.settle(&mut a);
+        assert_eq!(read_by(&r), ("ok".into(), new.display().to_string()));
+        assert_eq!(sends(&home).len(), 0, "claimed: {claimed}");
+    }
+}

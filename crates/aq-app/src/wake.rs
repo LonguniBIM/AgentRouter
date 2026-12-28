@@ -223,6 +223,11 @@ impl Runtime {
         }
     }
 
+    /// Whether an idle check has begun or a wake is under way.
+    pub(crate) fn wake_checking(&self) -> bool {
+        self.wake.active.is_some() || self.wake.pending.values().any(|p| p.confirms > 0)
+    }
+
     /// New reads for the units that wait for their turn.
     fn wake_resume(&mut self) {
         if self.wake.paused || self.wake.active.is_some() {

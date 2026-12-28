@@ -4,6 +4,7 @@ use crate::Config;
 use aq_providers::capabilities::Cli;
 use aq_shim::path_entry::Change;
 use aq_shim::setup::{self, Enabled, Status};
+use std::cell::Cell;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -12,7 +13,8 @@ use std::process::{Command, Stdio};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The real `codex` version, if the capability matrix lists it (§5.7 "Real binary").
-fn matrix_version(cfg: &Config, path: &Path) -> Result<String, String> {
+/// `refused` tells that a version was found but is not one the shim is for (D82).
+fn matrix_version(cfg: &Config, path: &Path, refused: &Cell<bool>) -> Result<String, String> {
     let out = Command::new(path)
         .arg("--version")
         .stdin(Stdio::null())
@@ -23,22 +25,42 @@ fn matrix_version(cfg: &Config, path: &Path) -> Result<String, String> {
         .ok_or_else(|| "no version in its --version output".to_string())?;
     match cfg.matrix.entry(Cli::Codex, &v) {
         Some(e) if e.read_verified => Ok(v),
-        Some(_) => Err(format!("version {v} is never wrapped")),
-        None => Err(format!("version {v} is not in the capability matrix")),
+        other => {
+            refused.set(true);
+            Err(if other.is_some() {
+                format!("version {v} is never wrapped")
+            } else {
+                format!("version {v} is not in the capability matrix")
+            })
+        }
     }
 }
 
 /// `aq shim enable`: the desktop bundle first, then the configured `codex`.
 pub fn enable(cfg: &Config) -> Result<Enabled, String> {
+    // A window that has been open for long may know a Codex Desktop that is gone (D81).
+    let followed = cfg.follow_codex();
+    let cfg = followed.as_ref().unwrap_or(cfg);
+    let refused = Cell::new(false);
     let mut candidates: Vec<PathBuf> = cfg.desktop_codex.clone().into_iter().collect();
     candidates.extend(cfg.codex.clone());
     candidates.dedup();
     setup::enable(
         &cfg.root,
         &candidates,
-        |p| matrix_version(cfg, p),
+        |p| matrix_version(cfg, p, &refused),
         &*cfg.user_path,
     )
+    .map_err(|e| {
+        if refused.get() {
+            format!(
+                "{e}. Codex works without the shim: leave it off until AI Quota supports this \
+                 version"
+            )
+        } else {
+            e
+        }
+    })
 }
 
 /// `aq shim disable`.
@@ -48,5 +70,5 @@ pub fn disable(cfg: &Config) -> Result<Change, String> {
 
 /// `aq shim status`.
 pub fn status(cfg: &Config) -> Status {
-    setup::status(&cfg.root, &*cfg.user_path)
+    setup::status(&cfg.root, &*cfg.user_path, &cfg.desktop)
 }
