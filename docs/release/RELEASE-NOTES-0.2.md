@@ -1,8 +1,12 @@
-# AI Quota 0.2.4 — release notes
+# AI Quota 0.2.5 — release notes
 
 AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. From v0.2 it can also route `codex` to the account with the most quota left, and start an idle quota window early (wake). Design: SPEC and PLAN 5.14 (amendments A1–A13).
 
 **Read before you upgrade from 0.2.0 or older: there is no way back to them.** See [Rollback](#rollback). Between any two versions from 0.2.1 on you can go both ways.
+
+## New in v0.2.5
+
+- **The window shows its version**: next to the title, in Settings, and in the tooltip of the tray icon. Nothing else changes.
 
 ## New in v0.2.4
 
@@ -69,8 +73,8 @@ The package holds no profiles, credentials, session copies or fixtures.
 
 Extract the zip, then double-click **`install.cmd`** in the extracted folder. It:
 1. checks every file against `SHA256SUMS`;
-2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.4\`;
-3. runs that copy's `aq.exe activate 0.2.4` (the activation procedure, SPEC §6.7);
+2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.5\`;
+3. runs that copy's `aq.exe activate 0.2.5` (the activation procedure, SPEC §6.7);
 4. adds an **AI Quota** shortcut to the Start Menu, pointing at `%LOCALAPPDATA%\AI-Quota\bin\aq-gui.exe`, and opens the window.
 
 The same steps upgrade any older install: your accounts, logins and settings are kept. **Every activation turns auto-switch and wake off for every account**: note which ones are on before you upgrade, and turn them on again after it.
