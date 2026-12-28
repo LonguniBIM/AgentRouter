@@ -1,6 +1,6 @@
 # M6c report: following Codex Desktop (T63: PASS on fakes)
 
-**Scope.** Amendment A12 (SPEC/PLAN 5.13, D80–D82), approved on 2026-12-28. Built on branch `claude/a12-store-codex-path`; in no release yet.
+**Scope.** Amendment A12 (SPEC/PLAN 5.13, D80–D82), approved on 2026-12-28. Released in v0.2.4.
 
 ## What was built
 
@@ -23,4 +23,4 @@
 ## Not verified
 
 - A real Store update. It cannot be produced on demand; the first one is to be recorded here.
-- The packaged programs. That belongs to the release of v0.2.4.
+- The packaged programs were checked for the release: [V024-release-report.md](V024-release-report.md).

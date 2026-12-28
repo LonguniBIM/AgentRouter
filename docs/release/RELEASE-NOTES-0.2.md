@@ -1,10 +1,10 @@
-# AI Quota 0.2.3 — release notes
+# AI Quota 0.2.4 — release notes
 
-AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. From v0.2 it can also route `codex` to the account with the most quota left, and start an idle quota window early (wake). Design: SPEC and PLAN 5.12 (amendments A1–A11).
+AI Quota shows the Codex and Antigravity quota of many accounts on one Windows dashboard, and answers `aq read`, `aq pick codex` and `aq plan` for scripts. From v0.2 it can also route `codex` to the account with the most quota left, and start an idle quota window early (wake). Design: SPEC and PLAN 5.14 (amendments A1–A13).
 
-**Read before you upgrade from 0.2.0 or older: there is no way back to them.** See [Rollback](#rollback). Between 0.2.1, 0.2.2 and 0.2.3 you can go both ways.
+**Read before you upgrade from 0.2.0 or older: there is no way back to them.** See [Rollback](#rollback). Between any two versions from 0.2.1 on you can go both ways.
 
-## After v0.2.3 (not released yet)
+## New in v0.2.4
 
 - **A Store update of Codex Desktop no longer breaks `codex`.** If the recorded Codex Desktop is gone, the shim uses the one that is installed now, and an open AI Quota window finds it too. A Codex version that AI Quota has not checked runs with your own login, is not routed and is not woken.
 - `aq shim enable` and the switch in Settings say what to do when they refuse a Codex version.
@@ -13,7 +13,7 @@ AI Quota shows the Codex and Antigravity quota of many accounts on one Windows d
 
 - **Codex Desktop from the Microsoft Store.** AI Quota looks for `codex.exe` in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\` first, then in the installed `OpenAI.Codex_*` package. Of several installed packages it takes the newest.
 - **Codex 0.180.0-alpha.5.1** is supported: reading, wake (`gpt-6.2-sol`) and the shim were checked with the real program.
-- **After the Store updates Codex Desktop**, the recorded path is gone, because each Store version has its own folder. Until you act, `codex` prints one line starting `aq: ` and exits 127, and an open AI Quota window cannot read Codex accounts. Turn the shim off, and close and open the window. Then try to turn the shim on again: this works only if AI Quota has checked the new Codex version. If it refuses, leave the shim off until an AI Quota release supports that version. If you also have the classic Codex Desktop, AI Quota uses that one, and none of this applies.
+- In v0.2.3 a Store update of Codex Desktop stopped `codex` through the shim until you turned the shim off. v0.2.4 follows the update by itself. If you also have the classic Codex Desktop, AI Quota uses that one.
 
 ## New in v0.2.2
 
@@ -69,13 +69,13 @@ The package holds no profiles, credentials, session copies or fixtures.
 
 Extract the zip, then double-click **`install.cmd`** in the extracted folder. It:
 1. checks every file against `SHA256SUMS`;
-2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.3\`;
-3. runs that copy's `aq.exe activate 0.2.3` (the activation procedure, SPEC §6.7);
+2. copies the package to `%LOCALAPPDATA%\AI-Quota\versions\0.2.4\`;
+3. runs that copy's `aq.exe activate 0.2.4` (the activation procedure, SPEC §6.7);
 4. adds an **AI Quota** shortcut to the Start Menu, pointing at `%LOCALAPPDATA%\AI-Quota\bin\aq-gui.exe`, and opens the window.
 
 The same steps upgrade any older install: your accounts, logins and settings are kept. **Every activation turns auto-switch and wake off for every account**: note which ones are on before you upgrade, and turn them on again after it.
 
-After the upgrade, **delete the older folders under `%LOCALAPPDATA%\AI-Quota\versions\`** (`0.1.0`, `0.2.0`; `0.2.1` and `0.2.2` can stay) and older extracted packages, so that no older window can be started by mistake.
+After the upgrade, **delete the older folders under `%LOCALAPPDATA%\AI-Quota\versions\`** (`0.1.0`, `0.2.0`; `0.2.1` and later can stay) and older extracted packages, so that no older window can be started by mistake.
 
 If an older version left a **state recovery** unfinished, finish it with this version: open the window and choose *Rebuild from the saved copies*. Do not start the older version again.
 
