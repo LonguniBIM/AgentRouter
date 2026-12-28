@@ -8,7 +8,7 @@
 use aq_store::DataRoot;
 use aq_store::settings::Settings;
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+use windows::Win32::Foundation::{ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, REG_EXPAND_SZ, REG_SZ,
     REG_VALUE_TYPE, RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
@@ -214,9 +214,8 @@ fn read_reg_string(key: &RegKey, name: &str) -> Option<String> {
 fn windowsapps_desktop_bundle() -> Option<PathBuf> {
     const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
     let root = open_hkcu(PACKAGES, KEY_ENUMERATE_SUB_KEYS)?;
-    let mut matches: Vec<(String, PathBuf)> = Vec::new();
-    let mut idx = 0u32;
-    loop {
+    let names = key_names(|idx| {
+        // A key name has at most 255 characters.
         let mut name_buf = [0u16; 256];
         let mut name_len = name_buf.len() as u32;
         // SAFETY: `name_buf` has `name_len` u16 elements.
@@ -232,31 +231,113 @@ fn windowsapps_desktop_bundle() -> Option<PathBuf> {
                 None,
             )
         };
-        idx += 1;
-        if r == ERROR_NO_MORE_ITEMS {
-            break;
-        }
         if r != ERROR_SUCCESS {
-            continue;
+            return Err(r);
         }
-        let subname = String::from_utf16_lossy(&name_buf[..name_len as usize]);
-        if !subname
-            .get(..13)
-            .is_some_and(|p| p.eq_ignore_ascii_case("OpenAI.Codex_"))
-        {
-            continue;
-        }
-        let full_sub = format!(r"{PACKAGES}\{subname}");
-        if let Some(pkg) = open_hkcu(&full_sub, KEY_QUERY_VALUE)
-            && let Some(folder) = read_reg_string(&pkg, "PackageRootFolder")
-        {
-            let exe = PathBuf::from(folder).join(r"app\resources\codex.exe");
-            if exe.is_file() {
-                matches.push((subname, exe));
-            }
+        Ok(String::from_utf16_lossy(&name_buf[..name_len as usize]))
+    });
+    newest_store_codex(names, |name| {
+        let pkg = open_hkcu(&format!(r"{PACKAGES}\{name}"), KEY_QUERY_VALUE)?;
+        read_reg_string(&pkg, "PackageRootFolder").map(PathBuf::from)
+    })
+}
+
+/// The names that `at(0)`, `at(1)`, … give, up to the first error. The end of the list is one
+/// (`ERROR_NO_MORE_ITEMS`); any other would come back for every index, so it ends the list too.
+fn key_names(at: impl FnMut(u32) -> Result<String, WIN32_ERROR>) -> Vec<String> {
+    (0..).map(at).map_while(Result::ok).collect()
+}
+
+/// The `codex.exe` of the highest `OpenAI.Codex_*` version whose folder still has one.
+fn newest_store_codex(
+    names: Vec<String>,
+    folder: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    const PREFIX: &str = "OpenAI.Codex_";
+    let mut packages: Vec<String> = names
+        .into_iter()
+        .filter(|n| {
+            n.get(..PREFIX.len())
+                .is_some_and(|p| p.eq_ignore_ascii_case(PREFIX))
+        })
+        .collect();
+    packages.sort_by_cached_key(|n| std::cmp::Reverse(package_version(n)));
+    packages
+        .iter()
+        .filter_map(|n| Some(folder(n)?.join(r"app\resources\codex.exe")))
+        .find(|exe| exe.is_file())
+}
+
+/// The version in a package full name (`<name>_<a.b.c.d>_<arch>_<resource>_<publisher>`), as
+/// numbers: 26 is above 9. `None`, below every version, when it is not one.
+fn package_version(full_name: &str) -> Option<Vec<u32>> {
+    full_name
+        .split('_')
+        .nth(1)?
+        .split('.')
+        .map(|n| n.parse().ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_NO_MORE_ITEMS};
+
+    fn name(version: &str) -> String {
+        format!("OpenAI.Codex_{version}_x64__2p2nqsd0c76g0")
+    }
+
+    #[test]
+    fn key_names_end_at_the_first_error_whatever_it_is() {
+        for end in [ERROR_NO_MORE_ITEMS, ERROR_ACCESS_DENIED] {
+            let mut calls = 0;
+            let got = key_names(|i| {
+                calls += 1;
+                assert!(calls < 10, "it goes on after {end:?}");
+                if i < 2 { Ok(i.to_string()) } else { Err(end) }
+            });
+            assert_eq!((got, calls), (vec!["0".into(), "1".into()], 3));
         }
     }
-    // Prefer the highest package name when multiple versions are registered.
-    matches.sort_by(|a, b| b.0.cmp(&a.0));
-    matches.into_iter().next().map(|(_, p)| p)
+
+    #[test]
+    fn the_newest_store_codex_is_chosen_by_version_number() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = |n: &str| tmp.path().join(n).join(r"app\resources\codex.exe");
+        let install = |n: &str| {
+            std::fs::create_dir_all(exe(n).parent().unwrap()).unwrap();
+            std::fs::write(exe(n), "").unwrap();
+        };
+        let (v9, v26, v26_later) = (name("9.1.0.0"), name("26.930.10.0"), name("26.1218.6710.0"));
+        let other = "OpenAI.CodexTools_99.0.0.0_x64__2p2nqsd0c76g0".to_string();
+        for n in [&v9, &v26, &v26_later, &other, &name("beta")] {
+            install(n);
+        }
+        let pick = |names: &[&String]| {
+            newest_store_codex(names.iter().map(|n| n.to_string()).collect(), |n| {
+                Some(tmp.path().join(n))
+            })
+        };
+        assert_eq!(pick(&[&v26, &v9]), Some(exe(&v26)));
+        assert_eq!(pick(&[&v9, &v26_later, &v26]), Some(exe(&v26_later)));
+        assert_eq!(pick(&[&name("beta"), &v9]), Some(exe(&v9)));
+        // Registered, but its program is gone: the next one.
+        assert_eq!(pick(&[&name("30.0.0.0"), &v26]), Some(exe(&v26)));
+        assert_eq!(pick(&[&other]), None);
+        assert_eq!(
+            newest_store_codex(vec![v26], |_| None),
+            None,
+            "no folder in the registry"
+        );
+    }
+
+    /// Read-only, on this PC: the lookup ends, and what it finds is a program.
+    #[test]
+    fn the_store_lookup_ends_on_this_pc() {
+        if let Some(p) = windowsapps_desktop_bundle() {
+            println!("{}", p.display());
+            assert!(p.is_file() && p.ends_with(r"app\resources\codex.exe"));
+        }
+    }
 }
