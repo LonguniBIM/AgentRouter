@@ -1,4 +1,4 @@
-# Release package (PLAN 5.11 §7, M8): builds aq.exe, aq-gui.exe and the shim in the release
+﻿# Release package (PLAN 5.11 §7, M8): builds aq.exe, aq-gui.exe and the shim in the release
 # profile and assembles dist\ai-quota-<version>\ with the capability matrix, the release notes,
 # the installer (install.cmd, uninstall.cmd, install.ps1), VERSION and SHA256SUMS,
 # plus a zip of that folder. Publishes nothing, tags nothing.
@@ -27,10 +27,10 @@ $remap = @(
     "--remap-path-prefix=$repo=aq",
     "--remap-path-prefix=$env:USERPROFILE\.cargo=cargo",
     "--remap-path-prefix=$env:USERPROFILE\.rustup=rustup"
-) -join ' '
+) -join [char]0x1f
 
 $env:CARGO_TARGET_DIR = $target
-$env:RUSTFLAGS = $remap
+$env:CARGO_ENCODED_RUSTFLAGS = $remap
 try {
     cargo build --release --locked -p aq-cli -p aq-gui -p aq-shim
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -39,7 +39,7 @@ try {
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
     }
 } finally {
-    Remove-Item Env:CARGO_TARGET_DIR, Env:RUSTFLAGS -ErrorAction SilentlyContinue
+    Remove-Item Env:CARGO_TARGET_DIR, Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
 }
 
 $name = "ai-quota-$version"
