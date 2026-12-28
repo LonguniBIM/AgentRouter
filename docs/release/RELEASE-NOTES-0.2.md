@@ -4,6 +4,10 @@ AI Quota shows the Codex and Antigravity quota of many accounts on one Windows d
 
 **Read before you upgrade from 0.2.0 or older: there is no way back to them.** See [Rollback](#rollback). Between 0.2.1 and 0.2.2 you can go both ways.
 
+## After v0.2.2 (not released yet)
+
+- **Codex Desktop from the Microsoft Store** (PR #17). AI Quota looks for `codex.exe` in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\` first, then in the installed `OpenAI.Codex_*` package. Codex Desktop 0.180.0-alpha.5.1 is added to the capability matrix.
+
 ## New in v0.2.2
 
 - **"Not read: Google asks you to verify this account".** An Antigravity card says so when Google refuses the quota until you verify the account; before, it said "Read failed: CLI error". To fix it, start `agy` with that login, open the verification link it shows, check that the page is on `accounts.google.com`, quit `agy` without sending a prompt, then refresh. For the `Desktop` card start `agy` as usual; for another card set `USERPROFILE` to its login folder and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` to `true` in that terminal first. `aq read` still reports `attemptStatus: "error"`.
