@@ -1,7 +1,7 @@
 //! M6a process-level tests of the shim binary (V6b, T32 launch, T41 on fakes): `fake-codex` in
 //! echo mode is the real binary. A direct run and a run through the shim get the same arguments,
 //! stdin and environment; their stdout, stderr and exit code must be byte-identical, apart from
-//! `CODEX_HOME` when a target is used.
+//! `CODEX_HOME` and the switch of D84 when a target is used (T65).
 
 mod common;
 
@@ -93,6 +93,22 @@ fn assert_same(direct: &Out, via: &Out, env_same: bool) {
     }
 }
 
+/// A launch with a target: the switch of D84, then everything as in a direct run.
+fn assert_routed(direct: &Out, via: &Out) {
+    let mut argv = vec![Value::from("--disable"), Value::from("daemon_auto_start")];
+    argv.extend(direct.head["argv"].as_array().unwrap().iter().cloned());
+    assert_eq!(via.head["argv"], Value::from(argv));
+    let raw = via.head["rawTail"].as_str().unwrap();
+    let user = raw.strip_prefix("--disable daemon_auto_start").unwrap();
+    assert_eq!(
+        user.trim_start_matches([' ', '\t']),
+        direct.head["rawTail"].as_str().unwrap()
+    );
+    assert_eq!(via.rest, direct.rest, "stdin echoed byte for byte");
+    assert_eq!(via.stderr, direct.stderr);
+    assert_eq!(via.code, direct.code);
+}
+
 #[test]
 fn v6b_pass_through_is_byte_identical() {
     let lab = Lab::new(); // no target: pass-through
@@ -143,8 +159,41 @@ fn t32_v6b_target_sets_codex_home_and_forwards_everything_else() {
             via.head["codexHome"].as_str().map(std::path::PathBuf::from),
             Some(lab.gen_dir(ID1, 1))
         );
-        assert_same(&direct, &via, false);
+        assert_routed(&direct, &via);
     }
+}
+
+/// T65: with a target, D84's switch comes once and first, then the user's arguments unchanged;
+/// the copied config is not edited. A pass-through gets exactly the user's arguments.
+#[test]
+fn t65_only_a_routed_codex_gets_the_background_server_switch() {
+    let lab = Lab::routed();
+    for raw in [
+        "",
+        "exec x",
+        "resume --last",
+        "-- x",
+        "--no-daemon",
+        "--enable daemon_auto_start",
+        r#""Tên có dấu" "a \"b\"" c\"#,
+        r#"a"b c\"d "#,
+        "  many   blanks\t tab ",
+    ] {
+        let plain = |c: &mut Command| {
+            c.raw_arg(raw);
+        };
+        let direct = run(&lab.real, &lab, plain, b"");
+        assert_routed(&direct, &run(Path::new(SHIM), &lab, plain, b""));
+        for (k, v) in [("CODEX_HOME", r"C:\somewhere\else"), ("AQ_BYPASS", "1")] {
+            let set = |c: &mut Command| {
+                c.raw_arg(raw).env(k, v);
+            };
+            let direct = run(&lab.real, &lab, set, b"");
+            assert_same(&direct, &run(Path::new(SHIM), &lab, set, b""), true);
+        }
+    }
+    let copied = std::fs::read(lab.gen_dir(ID1, 1).join("config.toml")).unwrap();
+    assert_eq!(copied, std::fs::read(lab.home.join("config.toml")).unwrap());
 }
 
 #[test]

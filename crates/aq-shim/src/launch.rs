@@ -14,8 +14,9 @@
 //!    pass-through.
 //! 6. **Lease** (§4.3): a handle on the generation directory, held until the child has ended, so
 //!    a deletion cannot take the login from it. It cannot be opened → pass-through.
-//! 7. **Spawn** (with `CODEX_HOME` = the generation directory, or unchanged), **then** release
-//!    the admission lock, then wait. The exit code is the child's.
+//! 7. **Spawn** (with `CODEX_HOME` = the generation directory and [`NO_BACKGROUND_SERVER`] before
+//!    the user's arguments, or unchanged), **then** release the admission lock, then wait. The
+//!    exit code is the child's.
 //!
 //! The shim never writes `state.db` or anything else in the data root.
 
@@ -40,6 +41,12 @@ pub const OPEN_WAIT: Duration = Duration::from_millis(200);
 
 /// Exit code when the real `codex` cannot be found or started (§6.5 `aq run codex`).
 pub const EXIT_NOT_STARTED: i32 = 127;
+
+/// Goes before the user's arguments when the launch has a target (D84). The interactive `codex`
+/// otherwise starts a shared background server, whose socket path in a managed login folder is
+/// longer than `codex` accepts (107 bytes). An unknown feature name ends `codex` with exit 1, so
+/// V6b checks this switch for every version that gets `shimWraps`.
+pub const NO_BACKGROUND_SERVER: &str = "--disable daemon_auto_start";
 
 /// Where the shim looks. Production fills it from the environment ([`Context::from_env`]).
 #[derive(Debug, Clone)]
@@ -289,15 +296,15 @@ fn refusal_code(r: &Refusal) -> String {
     .to_string()
 }
 
-/// The child: `real` with the raw argument text `tail`, `CODEX_HOME` set only for a target,
-/// standard handles inherited.
+/// The child: `real` with the raw argument text `tail`, standard handles inherited. Only for a
+/// target: `CODEX_HOME` is set, and [`NO_BACKGROUND_SERVER`] comes before `tail`.
 pub fn command(plan: &Plan, tail: &[u16]) -> Command {
     let mut c = Command::new(&plan.real);
+    if let Some(home) = &plan.codex_home {
+        c.env("CODEX_HOME", home).raw_arg(NO_BACKGROUND_SERVER);
+    }
     if !tail.is_empty() {
         c.raw_arg(String::from_utf16_lossy(tail));
-    }
-    if let Some(home) = &plan.codex_home {
-        c.env("CODEX_HOME", home);
     }
     c
 }

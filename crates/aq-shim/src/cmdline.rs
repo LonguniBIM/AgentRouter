@@ -1,8 +1,8 @@
 //! The raw Windows command line, so arguments reach the real `codex` byte for byte (V6b).
 //!
 //! The shim does not re-quote parsed arguments: it hands the child the exact text that followed
-//! its own program name. `aq run codex -- <args>` skips its own words with the MSVC rules and
-//! passes the rest unchanged.
+//! its own program name (after the switch of D84, when it routes). `aq run codex -- <args>` skips
+//! its own words with the MSVC rules and passes the rest unchanged.
 
 /// The process's own command line, as UTF-16 (`GetCommandLineW`).
 pub fn own() -> Vec<u16> {

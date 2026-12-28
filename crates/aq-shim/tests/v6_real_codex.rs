@@ -1,4 +1,5 @@
-//! V6 on a real `codex.exe` (D45): the shim forwards to it unchanged and wraps its version. Run by
+//! V6 on a real `codex.exe` (D45): the shim forwards to it, with the switch of D84 only when it
+//! routes, and wraps its version. Run by
 //! hand, for each version that gets `shimWraps`:
 //!
 //! ```text
@@ -100,6 +101,20 @@ fn v6_the_shim_forwards_to_the_real_codex_and_wraps_its_version() {
             assert_eq!(t(&s.stderr), t(&d.stderr), "{routed} {args:?}");
             println!("routed {routed} {args:?}: exit {:?}", d.status.code());
         }
+        // D84: this version knows the switch, and it turns the background server off.
+        let env = (!routed).then_some(home.as_path());
+        let o = command(Path::new(SHIM), &lab, env, &["features", "list"])
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{o:?}");
+        let list = String::from_utf8_lossy(&o.stdout).into_owned();
+        let row = list
+            .lines()
+            .find(|l| l.starts_with("daemon_auto_start "))
+            .expect("the feature is known");
+        let state = if routed { "false" } else { "true" };
+        assert!(row.trim_end().ends_with(state), "{row}");
+        println!("routed {routed} {row}");
         // stdin and stdout of a long-lived protocol; the answer names the CODEX_HOME in use.
         let env = (!routed).then_some(home.as_path());
         let got = codex_home_of_app_server(&lab, env);
