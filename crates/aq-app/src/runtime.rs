@@ -567,7 +567,20 @@ impl Runtime {
         }
     }
 
+    /// D81: a `codex` that an update of Codex Desktop moved is found again, but not during an idle
+    /// check or a wake: those end on a binary that is gone.
+    fn follow_codex(&mut self) {
+        if !self.wake_checking()
+            && let Some(c) = self.cfg.follow_codex()
+        {
+            self.cfg = Arc::new(c);
+        }
+    }
+
     fn start(&mut self, reqs: Vec<ReadRequest>) {
+        if reqs.iter().any(|r| r.provider == Provider::Codex) {
+            self.follow_codex();
+        }
         for r in reqs {
             let work = self.prepare(&r.unit, r.provider);
             let (token, unit, provider) = (r.token, r.unit, r.provider);

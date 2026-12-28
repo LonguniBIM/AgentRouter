@@ -40,6 +40,7 @@ fn view(present: bool, first: bool, shim_present: bool) -> ShimView {
             present,
             shim_present,
             real: None,
+            gone: None,
         },
         busy: false,
         last: None,

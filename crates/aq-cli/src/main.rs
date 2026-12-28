@@ -400,6 +400,12 @@ fn shim(cfg: &Config, args: &[String]) -> i32 {
                 Some(r) => println!("real codex:   {}", r.display()),
                 None => println!("real codex:   not set"),
             }
+            if let Some(g) = s.gone {
+                println!(
+                    "              used because the stored path is gone: {}",
+                    g.display()
+                );
+            }
             0
         }
         _ => {

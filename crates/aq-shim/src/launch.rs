@@ -20,6 +20,7 @@
 //! The shim never writes `state.db` or anything else in the data root.
 
 use crate::capabilities::{Cli, Matrix};
+use crate::resolve::Desktop;
 use crate::{config_copy, resolve};
 use aq_core::freshness::BinaryId;
 use aq_core::shim::PassReason;
@@ -52,6 +53,8 @@ pub struct Context {
     /// `AQ_BYPASS=1`.
     pub bypass: bool,
     pub matrix: Matrix,
+    /// What a stored Codex Desktop path that is gone is followed to (D80).
+    pub desktop: Desktop,
 }
 
 /// Why the decision went the way it did (tests; never printed by default).
@@ -112,6 +115,7 @@ impl Context {
             codex_home_set: std::env::var_os("CODEX_HOME").is_some(),
             bypass: std::env::var_os("AQ_BYPASS").is_some_and(|v| v == "1"),
             matrix: matrix(),
+            desktop: Desktop::of_this_user(),
         }
     }
 
@@ -185,8 +189,9 @@ pub fn decide_and_spawn<T>(
 ) -> Result<(Plan, T, Option<File>), LaunchError> {
     let root = ctx.root.as_deref();
     let real = root
-        .and_then(resolve::stored_real_codex)
-        .ok_or(LaunchError::NotFound)?;
+        .and_then(|r| resolve::real_codex(r, &ctx.desktop))
+        .ok_or(LaunchError::NotFound)?
+        .path;
     if ctx.codex_home_set {
         let plan = pass(&real, Why::CodexHomeSet);
         let t = spawn(&plan);

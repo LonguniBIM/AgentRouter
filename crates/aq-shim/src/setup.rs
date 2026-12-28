@@ -5,7 +5,7 @@
 //! put `<data root>\bin` first in the User PATH. Disable removes exactly that entry.
 
 use crate::path_entry::{self, Change, PathStore};
-use crate::resolve;
+use crate::resolve::{self, Desktop};
 use aq_store::DataRoot;
 use aq_store::settings::Settings;
 use std::path::{Path, PathBuf};
@@ -88,16 +88,22 @@ pub struct Status {
     /// The entry is in the PATH, first or not.
     pub present: bool,
     pub shim_present: bool,
+    /// The real `codex` in use.
     pub real: Option<PathBuf>,
+    /// The stored path, when it is gone and `real` is the Codex Desktop used instead (D80).
+    pub gone: Option<PathBuf>,
 }
 
-pub fn status(root: &DataRoot, store: &dyn PathStore) -> Status {
+pub fn status(root: &DataRoot, store: &dyn PathStore, desktop: &Desktop) -> Status {
     let entry = entry(root);
+    let (real, gone) =
+        resolve::real_codex(root.path(), desktop).map_or((None, None), |r| (Some(r.path), r.gone));
     Status {
         first: path_entry::is_first(store, &entry).unwrap_or(false),
         present: path_entry::is_present(store, &entry).unwrap_or(false),
         shim_present: entry.join("codex.exe").is_file(),
-        real: resolve::stored_real_codex(root.path()),
+        real,
+        gone,
         entry,
     }
 }

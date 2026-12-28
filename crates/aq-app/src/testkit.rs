@@ -58,7 +58,7 @@ struct ClockInner {
     st: Mutex<ClockState>,
     started: Instant,
     /// `<exe>.clock` of each fake.
-    provider: Vec<PathBuf>,
+    provider: Mutex<Vec<PathBuf>>,
 }
 
 #[derive(Debug, Clone)]
@@ -84,7 +84,7 @@ impl TestClock {
     pub fn advance(&self, secs: i64) {
         let mut st = self.0.st.lock().unwrap();
         st.passed += secs;
-        for f in &self.0.provider {
+        for f in self.0.provider.lock().unwrap().iter() {
             // Replaced, not rewritten: a fake may be reading it.
             let tmp = f.with_extension("clock-new");
             std::fs::write(&tmp, st.passed.to_string()).unwrap();
@@ -95,6 +95,15 @@ impl TestClock {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
+    }
+    /// The fake at `old` is now at `new`: its provider clock goes with it.
+    pub fn exe_moved(&self, old: &Path, new: &Path) {
+        for f in self.0.provider.lock().unwrap().iter_mut() {
+            if *f == old.with_extension("clock") {
+                *f = new.with_extension("clock");
+            }
+        }
+        self.advance(0);
     }
     /// Somebody sets the wall clock; nothing else moves.
     pub fn jump_wall(&self, secs: i64) {
@@ -176,6 +185,7 @@ impl Lab {
             root: DataRoot::new(dir.join("AI-Quota")).unwrap(),
             codex: Some(codex),
             desktop_codex: None,
+            desktop: Default::default(),
             user_path: Arc::new(aq_shim::path_entry::Memory::default()),
             agy: Some(agy.clone()),
             codex_home: dir.join("codex-home"),
@@ -225,7 +235,8 @@ impl Lab {
                 .into_iter()
                 .flatten()
                 .map(|e| e.with_extension("clock"))
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
         }));
         self.cfg.clock = Arc::new(c.clone());
         c
@@ -385,6 +396,7 @@ impl Lab {
             ("AQ_AGY_BIN", self.cfg.agy.clone().unwrap()),
             ("AQ_CODEX_HOME", self.cfg.codex_home.clone()),
             ("AQ_USER_HOME", self.cfg.user_home.clone()),
+            ("AQ_TEST_STORE_PACKAGES", self.dir.join("WindowsApps")),
         ]
     }
 

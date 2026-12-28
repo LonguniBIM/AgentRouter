@@ -244,6 +244,7 @@ impl Lab {
             codex_home_set: false,
             bypass: false,
             matrix: Matrix::parse(&wraps_matrix_text()).unwrap(),
+            desktop: Default::default(),
         }
     }
 
@@ -260,6 +261,9 @@ impl Lab {
         cmd.env("AQ_DATA_ROOT", self.root.path())
             .env("AQ_CODEX_HOME", &self.home)
             .env("AQ_TEST_SHIM_MATRIX", &self.matrix_file)
+            // No Codex Desktop of this PC.
+            .env("LOCALAPPDATA", self.dir.join("local"))
+            .env("AQ_TEST_STORE_PACKAGES", self.dir.join("WindowsApps"))
             .env_remove("CODEX_HOME")
             .env_remove("AQ_BYPASS");
     }

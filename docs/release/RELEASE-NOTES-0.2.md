@@ -4,6 +4,11 @@ AI Quota shows the Codex and Antigravity quota of many accounts on one Windows d
 
 **Read before you upgrade from 0.2.0 or older: there is no way back to them.** See [Rollback](#rollback). Between 0.2.1, 0.2.2 and 0.2.3 you can go both ways.
 
+## After v0.2.3 (not released yet)
+
+- **A Store update of Codex Desktop no longer breaks `codex`.** If the recorded Codex Desktop is gone, the shim uses the one that is installed now, and an open AI Quota window finds it too. A Codex version that AI Quota has not checked runs with your own login, is not routed and is not woken.
+- `aq shim enable` and the switch in Settings say what to do when they refuse a Codex version.
+
 ## New in v0.2.3
 
 - **Codex Desktop from the Microsoft Store.** AI Quota looks for `codex.exe` in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\` first, then in the installed `OpenAI.Codex_*` package. Of several installed packages it takes the newest.
