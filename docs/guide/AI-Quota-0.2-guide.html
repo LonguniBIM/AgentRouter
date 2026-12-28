@@ -230,7 +230,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
   <ul>
     <li>AI Quota finds <code>codex.exe</code> in this order: <code>%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\</code>, then the Microsoft Store package (<code>OpenAI.Codex_*</code>, <code>app\resources\codex.exe</code>). Quota reads then fall back to the <code>codex.exe</code> in PATH.</li>
     <li>Codex Desktop <b>0.180.0-alpha.5.1</b> can be read, and the shim and wake work with it. All three were checked with the real program.</li>
-    <li><b>After the Store updates Codex Desktop, turn the shim off and on again.</b> Each Store version has its own folder; until the new path is recorded, <code>codex</code> prints a line starting <code>aq:</code> and exits 127. A new Codex version is only read, and passes through unchanged, until it has been checked.</li>
+    <li><b>After the Store updates Codex Desktop, turn the shim off and restart the AI Quota window.</b> Each Store version has its own folder; until then <code>codex</code> prints a line starting <code>aq:</code> and exits 127, and an open window cannot read Codex accounts. Turning the shim on again works only if AI Quota has checked the new Codex version; if it refuses, leave the shim off until a release supports it. With the classic Codex Desktop installed too, none of this applies.</li>
   </ul>
 </section>
 

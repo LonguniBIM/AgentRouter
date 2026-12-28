@@ -8,7 +8,7 @@ AI Quota shows the Codex and Antigravity quota of many accounts on one Windows d
 
 - **Codex Desktop from the Microsoft Store.** AI Quota looks for `codex.exe` in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\` first, then in the installed `OpenAI.Codex_*` package. Of several installed packages it takes the newest.
 - **Codex 0.180.0-alpha.5.1** is supported: reading, wake (`gpt-6.2-sol`) and the shim were checked with the real program.
-- **After the Store updates Codex Desktop, turn the shim off and on again.** Each Store version has its own folder, so the recorded path is gone: until then `codex` prints one line starting `aq: ` and exits 127. A new Codex version is only read, and passes through the shim unchanged, until it has been checked. If you also have the classic Codex Desktop, AI Quota uses that one.
+- **After the Store updates Codex Desktop**, the recorded path is gone, because each Store version has its own folder. Until you act, `codex` prints one line starting `aq: ` and exits 127, and an open AI Quota window cannot read Codex accounts. Turn the shim off, and close and open the window. Then try to turn the shim on again: this works only if AI Quota has checked the new Codex version. If it refuses, leave the shim off until an AI Quota release supports that version. If you also have the classic Codex Desktop, AI Quota uses that one, and none of this applies.
 
 ## New in v0.2.2
 
