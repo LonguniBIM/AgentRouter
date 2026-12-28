@@ -725,7 +725,8 @@ fn t34_19_no_wake_without_a_signal() {
     assert_eq!(sends(&c).len() + sends(&g).len(), 0);
 }
 
-/// The versions whose own gate passed on the real CLI: V4 (codex 0.179.0) and V5 (agy 1.6.4), D62.
+/// The versions whose own gate passed on the real CLI: V4 (codex 0.179.0 and
+/// 0.180.0-alpha.5.1) and V5 (agy 1.6.4), D62.
 #[test]
 fn t34_19_the_shipped_matrix_wakes_only_versions_that_passed_their_gate() {
     let m = Matrix::builtin();
@@ -739,6 +740,7 @@ fn t34_19_the_shipped_matrix_wakes_only_versions_that_passed_their_gate() {
         on,
         [
             (Cli::Codex, "0.179.0", Some("gpt-6.2-sol")),
+            (Cli::Codex, "0.180.0-alpha.5.1", Some("gpt-6.2-sol")),
             (Cli::Agy, "1.6.4", Some("gemini-4-neon-low")),
         ]
     );

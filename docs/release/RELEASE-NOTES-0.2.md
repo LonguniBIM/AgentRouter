@@ -6,7 +6,7 @@ AI Quota shows the Codex and Antigravity quota of many accounts on one Windows d
 
 ## After v0.2.2 (not released yet)
 
-- **Codex Desktop from the Microsoft Store** (PR #17). AI Quota looks for `codex.exe` in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\` first, then in the installed `OpenAI.Codex_*` package. Codex Desktop 0.180.0-alpha.5.1 is added to the capability matrix.
+- **Codex Desktop from the Microsoft Store** (PR #17). AI Quota looks for `codex.exe` in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\` first, then in the installed `OpenAI.Codex_*` package. Codex Desktop 0.180.0-alpha.5.1 is added to the capability matrix, with reading, wake and the shim checked on the real program.
 
 ## New in v0.2.2
 
