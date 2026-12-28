@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Quota 0.2.4 — install and user guide</title>
+<title>AI Quota 0.2.5 — install and user guide</title>
 <style>
 :root {
   --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #5f5f5a; --line: #dcdcd6;
@@ -97,8 +97,8 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
 </head>
 <body>
 <header>
-  <h1>AI Quota 0.2.4 — install and user guide</h1>
-  <p class="sub">Codex and Antigravity quota for many accounts on one Windows dashboard; routes <code>codex</code> to the account with the most quota left. Source: release notes 0.2.4, SPEC/PLAN 5.14.</p>
+  <h1>AI Quota 0.2.5 — install and user guide</h1>
+  <p class="sub">Codex and Antigravity quota for many accounts on one Windows dashboard; routes <code>codex</code> to the account with the most quota left. Source: release notes 0.2.5, SPEC/PLAN 5.14.</p>
 </header>
 
 <div class="toolbar"><div class="toolbar-in">
@@ -155,11 +155,11 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
       <text class="edge-label" x="470" y="430">managed profile</text>
 
       <!-- nodes -->
-      <g class="node" tabindex="0" data-n="zip"><rect x="25" y="58" width="140" height="46"/><text x="95" y="78" text-anchor="middle">ai-quota-0.2.4.zip</text><text class="small" x="95" y="94" text-anchor="middle">3 programs + installer</text></g>
+      <g class="node" tabindex="0" data-n="zip"><rect x="25" y="58" width="140" height="46"/><text x="95" y="78" text-anchor="middle">ai-quota-0.2.5.zip</text><text class="small" x="95" y="94" text-anchor="middle">3 programs + installer</text></g>
       <g class="node" tabindex="0" data-n="install"><rect x="25" y="140" width="155" height="50"/><text x="102" y="161" text-anchor="middle">install.cmd</text><text class="small" x="102" y="177" text-anchor="middle">checks SHA256SUMS</text></g>
       <g class="node" tabindex="0" data-n="uninstall"><rect x="25" y="232" width="140" height="50"/><text x="95" y="253" text-anchor="middle">uninstall.cmd</text><text class="small" x="95" y="269" text-anchor="middle">bin\uninstall.cmd</text></g>
 
-      <g class="node" tabindex="0" data-n="versions"><rect x="240" y="58" width="270" height="54"/><text x="375" y="80" text-anchor="middle">versions\0.2.4\</text><text class="small" x="375" y="97" text-anchor="middle">one folder per installed build</text></g>
+      <g class="node" tabindex="0" data-n="versions"><rect x="240" y="58" width="270" height="54"/><text x="375" y="80" text-anchor="middle">versions\0.2.5\</text><text class="small" x="375" y="97" text-anchor="middle">one folder per installed build</text></g>
       <g class="node" tabindex="0" data-n="bin"><rect x="240" y="140" width="270" height="66"/><text x="375" y="162" text-anchor="middle">bin\  → active version</text><text class="small" x="375" y="180" text-anchor="middle">aq-gui.exe · aq.exe · codex.exe</text><text class="small" x="375" y="196" text-anchor="middle">uninstall.cmd</text></g>
       <g class="node" tabindex="0" data-n="gui"><rect x="230" y="240" width="140" height="46"/><text x="300" y="260" text-anchor="middle">aq-gui.exe</text><text class="small" x="300" y="276" text-anchor="middle">window + tray</text></g>
       <g class="node" tabindex="0" data-n="shim"><rect x="380" y="240" width="140" height="46"/><text x="450" y="260" text-anchor="middle">codex.exe (shim)</text><text class="small" x="450" y="276" text-anchor="middle">+ aq.exe CLI</text></g>
@@ -192,7 +192,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
   <table>
     <thead><tr><th>Exit</th><th>Meaning</th><th>What to do</th></tr></thead>
     <tbody>
-      <tr><td>0</td><td>Installed: AI Quota 0.2.4 is active.</td><td>Nothing.</td></tr>
+      <tr><td>0</td><td>Installed: AI Quota 0.2.5 is active.</td><td>Nothing.</td></tr>
       <tr><td>2</td><td>A file does not match <code>SHA256SUMS</code>.</td><td>Download the zip again.</td></tr>
       <tr><td>3</td><td>A file is in use.</td><td>Close AI Quota (window and tray) and run again.</td></tr>
       <tr><td>7</td><td>The state was written by a later version.</td><td>See Rollback.</td></tr>
@@ -230,7 +230,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
   <ul>
     <li>AI Quota finds <code>codex.exe</code> in this order: <code>%LOCALAPPDATA%\Programs\OpenAI\Codex\bin\</code>, then the Microsoft Store package (<code>OpenAI.Codex_*</code>, <code>app\resources\codex.exe</code>). Quota reads then fall back to the <code>codex.exe</code> in PATH.</li>
     <li>Codex Desktop <b>0.180.0-alpha.5.1</b> can be read, and the shim and wake work with it. All three were checked with the real program.</li>
-    <li><b>New in 0.2.4: a Store update of Codex Desktop needs nothing from you.</b> If the recorded Codex Desktop is gone, the shim and an open window use the one that is installed now; <code>aq shim status</code> shows both paths. A Codex version that AI Quota has not checked runs with your own login: it is not routed and not woken. If you turn the shim off, you can turn it on again only with a checked version; Codex works without it.</li>
+    <li><b>From 0.2.4 on, a Store update of Codex Desktop needs nothing from you.</b> If the recorded Codex Desktop is gone, the shim and an open window use the one that is installed now; <code>aq shim status</code> shows both paths. A Codex version that AI Quota has not checked runs with your own login: it is not routed and not woken. If you turn the shim off, you can turn it on again only with a checked version; Codex works without it.</li>
   </ul>
 </section>
 
@@ -249,7 +249,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
   <p>Status and off:</p>
   <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\bin\aq.exe" shim status</pre><button>Copy</button></div>
   <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\bin\aq.exe" shim disable</pre><button>Copy</button></div>
-  <div class="note">In 0.2.4 only Codex Desktop <b>0.179.0</b> and <b>0.180.0-alpha.5.1</b> are wrapped. The npm <code>codex</code> and any other version pass through unchanged.</div>
+  <div class="note">In 0.2.5 only Codex Desktop <b>0.179.0</b> and <b>0.180.0-alpha.5.1</b> are wrapped. The npm <code>codex</code> and any other version pass through unchanged.</div>
 </section>
 
 <section class="block" data-cat="shim trouble">
@@ -324,9 +324,9 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
   <ol>
     <li>Close AI Quota (window and tray).</li>
     <li>Activate the other version:
-      <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\versions\0.2.4\aq.exe" activate 0.2.3</pre><button>Copy</button></div></li>
+      <div class="cmd"><pre>&amp; "$env:LOCALAPPDATA\AI-Quota\versions\0.2.5\aq.exe" activate 0.2.4</pre><button>Copy</button></div></li>
   </ol>
-  <p>No restore is needed and no data is lost. Auto-switch and Wake are off afterwards. To go forward again: <code>versions\0.2.4\aq.exe activate 0.2.4</code>, or run <code>install.cmd</code>.</p>
+  <p>No restore is needed and no data is lost. Auto-switch and Wake are off afterwards. To go forward again: <code>versions\0.2.5\aq.exe activate 0.2.5</code>, or run <code>install.cmd</code>.</p>
 </section>
 
 <section class="block" data-cat="remove">
@@ -372,16 +372,16 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
 
 <div class="empty hidden" id="empty">Nothing matches. Try another word, or pick <b>All</b>.</div>
 </main>
-<footer>AI Quota 0.2.4 · release <code>v0.2.4</code> · github.com/LonguniBIM/AgentRouter</footer>
+<footer>AI Quota 0.2.5 · release <code>v0.2.5</code> · github.com/LonguniBIM/AgentRouter</footer>
 
 <script>
 (function () {
   // ---------- architecture details ----------
   const D = {
-    zip: ['Release zip', 'ai-quota-0.2.4-windows-x64.zip from the GitHub release v0.2.4. Holds aq-gui.exe, aq.exe, codex.exe, capability-matrix.json, install.cmd/.ps1, uninstall.cmd, VERSION, SHA256SUMS and the release notes. No profiles or credentials.', ['zip-install']],
-    install: ['install.cmd', 'Checks every file against SHA256SUMS, copies the package into versions\\0.2.4\\, runs that copy\'s aq.exe activate 0.2.4, adds the Start Menu shortcut and opens the window. Does not change PATH.', ['zip-install', 'install-versions']],
+    zip: ['Release zip', 'ai-quota-0.2.5-windows-x64.zip from the GitHub release v0.2.5. Holds aq-gui.exe, aq.exe, codex.exe, capability-matrix.json, install.cmd/.ps1, uninstall.cmd, VERSION, SHA256SUMS and the release notes. No profiles or credentials.', ['zip-install']],
+    install: ['install.cmd', 'Checks every file against SHA256SUMS, copies the package into versions\\0.2.5\\, runs that copy\'s aq.exe activate 0.2.5, adds the Start Menu shortcut and opens the window. Does not change PATH.', ['zip-install', 'install-versions']],
     uninstall: ['uninstall.cmd', 'Installed as bin\\uninstall.cmd. Refuses while AI Quota runs (exit 3), runs aq shim disable (exit 4 if that fails, nothing deleted), then removes the shortcut, bin\\ and versions\\. Keeps your data.', []],
-    versions: ['versions\\', 'One folder per installed build, for example 0.2.3 and 0.2.4. The activation switches between them without copying data. Delete 0.1.0 and 0.2.0 after an upgrade.', ['install-versions', 'versions-bin']],
+    versions: ['versions\\', 'One folder per installed build, for example 0.2.4 and 0.2.5. The activation switches between them without copying data. Delete 0.1.0 and 0.2.0 after an upgrade.', ['install-versions', 'versions-bin']],
     bin: ['bin\\ (junction)', 'Points at the active version folder. The Start Menu shortcut and the PATH entry use bin\\, so they follow a version change. Switched only by the activation procedure, which also turns auto-switch and wake off.', ['versions-bin', 'bin-gui', 'bin-shim']],
     gui: ['aq-gui.exe', 'The window and the tray icon. Reads quota on a cadence, shows the cards, holds Add account, Re-login, Hide, Delete, Manage, Auto-switch, wake opt-ins and the shim switch. Wake runs only at start-up.', ['bin-gui', 'gui-state', 'gui-cli']],
     shim: ['codex.exe (shim) and aq.exe', 'The shim is the same router as aq run codex. It asks the store for the pick and starts the real codex with that account\'s profile, or as itself when there is no pick. aq.exe is the command line: read, pick, plan, run, activate, shim.', ['bin-shim', 'shim-state', 'shim-codex', 'path-shim']],
@@ -389,7 +389,7 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
     profiles: ['profiles\\', 'Managed logins made by Add account, one folder per card. Protected DACL: only your Windows user. Never packaged, never printed.', ['profiles-cli']],
     path: ['User PATH', 'Untouched by the installer. aq shim enable puts %LOCALAPPDATA%\\AI-Quota\\bin first; aq shim disable (and uninstall) remove only that entry. Verified byte-identical after a full round trip (D67).', ['path-shim']],
     cli: ['codex and agy CLIs', 'AI Quota reads quota through read-only calls: Codex account/read and account/rateLimits/read; agy login --status and usage --json. Wake is the only call that uses quota, and only when opted in.', ['gui-cli', 'profiles-cli']],
-    realcodex: ['Real codex', 'Codex Desktop. In 0.2.4 the shim wraps 0.179.0 and 0.180.0-alpha.5.1; other versions and the npm codex pass through unchanged.', ['shim-codex']],
+    realcodex: ['Real codex', 'Codex Desktop. In 0.2.5 the shim wraps 0.179.0 and 0.180.0-alpha.5.1; other versions and the npm codex pass through unchanged.', ['shim-codex']],
     default: ['Desktop login', 'Your normal sign-in on this machine. Shown as the Desktop card. Read, but never a routing candidate and never woken.', []]
   };
   const svg = document.querySelector('svg.arch');
@@ -408,10 +408,10 @@ footer { color: var(--muted); font-size: 13px; text-align: center; padding: 0 24
 
   // ---------- install stepper ----------
   const S = [
-    ['Download', 'Open <b>github.com/LonguniBIM/AgentRouter/releases/tag/v0.2.4</b> and download <code>ai-quota-0.2.4-windows-x64.zip</code> from Assets.'],
-    ['Extract', 'Extract the zip to a folder, for example <code>Downloads\\ai-quota-0.2.4</code>.'],
+    ['Download', 'Open <b>github.com/LonguniBIM/AgentRouter/releases/tag/v0.2.5</b> and download <code>ai-quota-0.2.5-windows-x64.zip</code> from Assets.'],
+    ['Extract', 'Extract the zip to a folder, for example <code>Downloads\\ai-quota-0.2.5</code>.'],
     ['Close AI Quota', 'Close the window <b>and</b> the tray icon. Otherwise the installer stops with exit 3.'],
-    ['Run install.cmd', 'Double-click <code>install.cmd</code>. It checks the files, copies them to <code>versions\\0.2.4\\</code> and activates that version.'],
+    ['Run install.cmd', 'Double-click <code>install.cmd</code>. It checks the files, copies them to <code>versions\\0.2.5\\</code> and activates that version.'],
     ['Window opens', 'The Start Menu now has <b>AI Quota</b>, and the window opens. After an upgrade turn Auto-switch and Wake on again for each account.'],
     ['Optional: shim', 'If you want <code>codex</code> routed, turn on the shim (see "Route codex"). Nothing changes in PATH until then.']
   ];
