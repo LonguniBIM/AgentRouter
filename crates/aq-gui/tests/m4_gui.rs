@@ -371,6 +371,74 @@ fn t19_menu_cycles_never_act_on_the_previous_card() {
     }
 }
 
+/// A button pressed with the mouse, by a screen reader, or with the keyboard.
+fn press(h: &mut H, label: &str, how: &str) {
+    match how {
+        "mouse" => h.get_by_label(label).click(),
+        "screen reader" => h.get_by_label(label).click_accesskit(),
+        _ => {
+            h.get_by_label(label).focus();
+            h.run();
+            h.key_press(if how == "Enter" {
+                Key::Enter
+            } else {
+                Key::Space
+            });
+        }
+    }
+    h.run();
+}
+
+const PRESSES: [&str; 4] = ["mouse", "screen reader", "Enter", "Space"];
+
+/// A choice closes the card menu however it is pressed: egui itself closes it only for the mouse.
+#[test]
+fn a_choice_closes_the_card_menu_for_every_way_to_press() {
+    for how in PRESSES {
+        for item in [
+            "Pin",
+            "Copy email",
+            "Rename F2",
+            "Re-login…",
+            "Auto-switch",
+            "Turn wake on",
+            "Hide…",
+            "Manage all…",
+            "Delete…",
+        ] {
+            let (mut h, _) = fixture(normal(), 1.0);
+            press(&mut h, "Menu for acc2", how);
+            assert!(Popup::is_any_open(&h.ctx), "{how}, {item}: open");
+            press(&mut h, item, how);
+            assert!(!Popup::is_any_open(&h.ctx), "{how}, {item}: closed");
+        }
+        // The dialog has the window to itself, and the next press opens the menu again.
+        let (mut h, _) = fixture(normal(), 1.0);
+        press(&mut h, "Menu for acc2", how);
+        press(&mut h, "Delete…", how);
+        h.get_by_label("Delete account");
+        press(&mut h, "Cancel", how);
+        press(&mut h, "Menu for acc2", how);
+        h.get_by_label("Delete…");
+    }
+}
+
+/// The same for the *Accounts…* menu of a narrow window; the choice opens its dialog.
+#[test]
+fn a_choice_closes_the_accounts_menu_for_every_way_to_press() {
+    for how in PRESSES {
+        for item in ["Manage…", "Register existing…", "Add…"] {
+            let (mut h, _) = fixture_with(vec2(650.0, 520.0), 1.0, |s| {
+                s.settings.tab = "antigravity".into();
+            });
+            press(&mut h, "Accounts…", how);
+            assert!(Popup::is_any_open(&h.ctx), "{how}, {item}: open");
+            press(&mut h, item, how);
+            assert!(!Popup::is_any_open(&h.ctx), "{how}, {item}: closed");
+            assert!(h.state().dialog_open(), "{how}, {item}: dialog");
+        }
+    }
+}
 /// Manage pauses scheduling while it is open, lists the hidden account and restores it.
 #[test]
 fn t14_manage_pauses_and_restores_hidden() {
