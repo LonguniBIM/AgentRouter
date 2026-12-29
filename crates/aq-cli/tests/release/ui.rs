@@ -170,11 +170,14 @@ impl Window {
             };
             assert!(ScreenToClient(h, &mut p).as_bool());
             let at = LPARAM(((p.y as isize) << 16) | p.x as isize);
-            for (m, w) in [
-                (WM_MOUSEMOVE, 0),
-                (WM_MOUSEMOVE, 0),
-                (WM_LBUTTONDOWN, 1),
-                (WM_LBUTTONUP, 0),
+            // The first move ends one pixel beside the target. A move to the position of the last
+            // click is no move for the window, so a second click on the same button would be lost.
+            let beside = LPARAM(at.0 - 1);
+            for (m, w, at) in [
+                (WM_MOUSEMOVE, 0, beside),
+                (WM_MOUSEMOVE, 0, at),
+                (WM_LBUTTONDOWN, 1, at),
+                (WM_LBUTTONUP, 0, at),
             ] {
                 PostMessageW(Some(h), m, WPARAM(w), at).unwrap();
             }

@@ -60,7 +60,7 @@ With the Owner's yes, exactly one request was sent on `<acct:06d40575>`: `gemini
 
 With the Owner's yes, exactly one request was sent on `<acct:ec3907a7>`, and its process was ended after 1.1 s. **PASS:** `killed: true`, outcome `Unknown`, classified after 36.9 s; same login before and after. Right after it Gemini was still at 100% with no started window, `Claude and GPT models` was unchanged, and no `agy` process was left.
 
-@@LATER@@
+31 minutes later (06:12, read-only) the account was still idle on two reads: Gemini 5h at 100% with a moving reset time, weekly unchanged at 99.96%, `Claude and GPT models` unchanged. The killed request opened no window and used no visible quota.
 
 In all, two requests were sent for this gate; nothing was retried.
 
