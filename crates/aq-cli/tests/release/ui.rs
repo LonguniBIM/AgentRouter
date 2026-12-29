@@ -2,7 +2,7 @@
 //! click on a button by its name. Only the window of the process this test started is touched.
 
 use super::*;
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -15,7 +15,8 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+    EnumWindows, GetCursorPos, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindowVisible, PostMessageW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
 };
 use windows::core::BOOL;
@@ -48,6 +49,24 @@ fn window_of(pid: u32) -> Option<HWND> {
     // SAFETY: see `each`.
     let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut out as isize)) };
     out.1
+}
+
+/// Moves the window beside the real mouse cursor if the cursor is over it: there, a posted click
+/// on the card menu is lost (the likely cause: when a click ends, Windows reports where the cursor
+/// really is). The cursor itself is the user's and stays.
+fn clear_of_cursor(h: HWND) {
+    // SAFETY: plain calls on the window this test started; the thread is per-monitor aware.
+    unsafe {
+        let (mut c, mut r) = (POINT::default(), RECT::default());
+        GetCursorPos(&mut c).unwrap();
+        GetWindowRect(h, &mut r).unwrap();
+        if c.x < r.left || c.x >= r.right || c.y < r.top || c.y >= r.bottom {
+            return;
+        }
+        let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        SetWindowPos(h, None, c.x + 40, r.top, 0, 0, flags).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300));
 }
 
 impl Window {
@@ -137,11 +156,13 @@ impl Window {
     /// A mouse click in the middle of the button; a menu opens only for the pointer.
     pub fn click_mouse(&self, name: &str) {
         self.wait_text(name);
-        let b = self.button(name).unwrap();
         let h = window_of(self.p.0.id()).unwrap();
+        // SAFETY: affects this test thread only.
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        clear_of_cursor(h);
+        let b = self.button(name).unwrap();
         // SAFETY: as above; the messages go to the window this test started.
         unsafe {
-            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let r = b.CurrentBoundingRectangle().unwrap();
             let mut p = POINT {
                 x: (r.left + r.right) / 2,
