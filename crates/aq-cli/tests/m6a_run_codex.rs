@@ -100,11 +100,22 @@ fn t32_run_codex_with_a_target_sets_codex_home() {
         via.head["codexHome"].as_str().map(std::path::PathBuf::from),
         Some(lab.gen_dir(ID1, 1))
     );
-    assert_eq!(via.head["argv"], direct.head["argv"]);
+    // T65: the switch of D84, then the user's arguments.
+    assert_eq!(direct.head["argv"], serde_json::json!(["exec", "x"]));
+    assert_eq!(
+        via.head["argv"],
+        serde_json::json!(["--disable", "daemon_auto_start", "exec", "x"])
+    );
+    let bare = run(&lab, true, "", b"", &[]);
+    assert_eq!(
+        bare.head["argv"],
+        serde_json::json!(["--disable", "daemon_auto_start"])
+    );
     assert_eq!(via.stderr, direct.stderr);
     // T31: `CODEX_HOME` preset → unchanged environment.
     let via = run(&lab, true, "exec x", b"", &[("CODEX_HOME", r"C:\preset")]);
     assert_eq!(via.head["codexHome"], r"C:\preset");
+    assert_eq!(via.head["argv"], direct.head["argv"]);
 }
 
 #[test]

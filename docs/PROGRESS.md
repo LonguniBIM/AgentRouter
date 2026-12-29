@@ -1,6 +1,6 @@
-# AI Quota 5.14 — Progress
+# AI Quota 5.15 — Progress
 
-This file tracks progress against the approved **PLAN 5.14** (`docs/review/PLAN-AI-Quota-5.14-candidate.md`, SHA-256 `E9E973DC…E6D9`) and **SPEC 5.14** (`519EF91C…D597`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24, A7–A10 on 2026-12-25, A11 (recorded on 2026-12-27), and A12 and A13 on 2026-12-28:
+This file tracks progress against the approved **PLAN 5.15** (`docs/review/PLAN-AI-Quota-5.15-candidate.md`, SHA-256 `AC279484…522D`) and **SPEC 5.15** (`2A6470F1…16ED`). Approved amendments, A1–A4 on 2026-12-23, A5–A6 on 2026-12-24, A7–A10 on 2026-12-25, A11 (recorded on 2026-12-27), A12 and A13 on 2026-12-28, and A14 on 2026-12-29:
 - A1, Antigravity single-account: `docs/review/AMD-20261223-11-A1-Approval.md`.
 - A2, Antigravity multi-account on isolation-verified `agy` versions, with OD-8: `docs/review/AMD-20261223-12-A2-Approval.md`.
 - A3, store decisions D8–D12 from M3: `docs/review/AMD-20261223-13-A3-Approval.md`.
@@ -14,6 +14,7 @@ This file tracks progress against the approved **PLAN 5.14** (`docs/review/PLAN-
 - A11, deleting an account, D68–D79 for M5b (v0.2.1): `docs/review/AMD-20261226-27-A11-Approval.md`.
 - A12, following Codex Desktop, D80–D82 for M6c (v0.2.4): `docs/review/AMD-20261228-28-A12-Approval.md`.
 - A13, the text for an account to verify, D83 (Q89): `docs/review/AMD-20261228-29-A13-Approval.md`.
+- A14, a routed `codex` runs without its background server, D84 for M6d (Q94): `docs/review/AMD-20261229-30-A14-Approval.md`.
 
 PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 do not change their results. A3 changes one M1 expectation, T38a (hide), and `aq-core` was updated to match. The PLAN is hash-pinned and is not edited, so its milestone table has no checkboxes. Exit criteria and gates are defined only in the PLAN.
 
@@ -112,6 +113,7 @@ PLAN 5.1 (`0C36DA7D…F150`) is the base. M0–M2 were done under it. A1 and A2 
 - [x] **v0.2.3 patch** (2026-12-28) — Codex Desktop from the Microsoft Store, codex 0.180.0-alpha.5.1, two fixes to the search for the package. Tag `v0.2.3` on the merge commit of its PR, with `ai-quota-0.2.3-windows-x64.zip` (SHA-256 `f208886a…3bdd`), the tested package. **Q91** (the shim after a Store update), **Q92** (a running window after it) and **Q93** (enable refuses an unlisted version): amendment **A12** ([AMD-20261228-28](review/AMD-20261228-28-A12-Follow-Codex-Desktop.md), SPEC/PLAN 5.13, D80–D82), **approved on 2026-12-28**, answers them. The advice in the first v0.2.3 notes, to turn the shim off and on, was incomplete and is corrected here. See `docs/review/evidence/V023-patch-report.md`.
 - [x] **M6c · Follow Codex Desktop** (2026-12-28) — T63 passes on fakes. Released in **v0.2.4**: tag `v0.2.4` on the merge commit of its PR, with `ai-quota-0.2.4-windows-x64.zip` (SHA-256 `64ae9119…4ca7`), the tested package. See `docs/review/evidence/M6c-follow-codex-desktop-report.md` and `docs/review/evidence/V024-release-report.md`.
 - [x] **v0.2.5 patch** (2026-12-29) — the window shows its version (PR #21). Released in **v0.2.5**: tag `v0.2.5` on the merge commit of its PR, with `ai-quota-0.2.5-windows-x64.zip` (SHA-256 `48f415f1…273b`), the tested package. See `docs/review/evidence/V025-release-report.md`.
+- [ ] **M6d · No background server** (planned: v0.2.6) — **Q94** (2026-12-29): the interactive `codex` fails in a managed login folder, because the socket path of its background server is too long. Amendment **A14** ([AMD-20261229-30](review/AMD-20261229-30-A14-Shim-Background-Server.md), SPEC/PLAN 5.15, D84) **approved on 2026-12-29**, is built on branch `claude/a14-shim-daemon`: T65 and V6b pass; the interactive start passes for 0.179.0 and for 0.180.0-alpha.5.1 (the latter started directly with the same switch). **v0.2.6 is packaged and tested, not released yet**: push, PR, merge, tag and the GitHub release wait for the Owner's yes. Package `ai-quota-0.2.6-windows-x64.zip` (SHA-256 `492ea89b…f44c`). See `docs/review/evidence/M6d-no-background-server-report.md` and `docs/review/evidence/V026-release-report.md`.
 - [ ] **M7 · Reset** — the gates are V6–V7.
 - [ ] **M8 · Release** — the gates are V2, V8 and V9, and T51/T53 must pass on the release build. T57 (leaving a blocked recovery, D20) was built early and passes on 2026-12-23.
   - **v0.1 (2026-12-24): released.** Exit criteria met (V9 by D30, design by A5). PR #3 merged as `aba0c74`; tag `v0.1.0` on that commit; GitHub release https://github.com/LonguniBIM/AgentRouter/releases/tag/v0.1.0 with `ai-quota-0.1.0-windows-x64.zip` (SHA-256 `98661d47…f988`; `aq-gui.exe` `7F75FEBB…`, `aq.exe` `C06AE772…`). The `RELEASE-NOTES.md` inside that zip was frozen with the tested package and still names SPEC/PLAN 5.5 and V9 as open; `docs/release/RELEASE-NOTES-0.1.md` is current.
