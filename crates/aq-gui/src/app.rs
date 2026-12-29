@@ -712,6 +712,10 @@ impl App {
                         let r = ui.menu_button("Accounts…", |ui| {
                             ui.set_min_width(170.0);
                             items(ui, &mut out);
+                            // As in the card menu: egui itself closes it only for the mouse.
+                            if out.iter().any(|(_, r)| r.clicked()) {
+                                ui.close();
+                            }
                         });
                         self.note("tabs", "Accounts", &r.response);
                     }

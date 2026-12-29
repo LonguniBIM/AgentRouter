@@ -392,6 +392,7 @@ fn menu_button(
     }
     let registered = c.kind != aq_core::model::ProfileKind::Desktop;
     let mut items = |ui: &mut Ui| {
+        let before = out.len();
         ui.set_min_width(150.0);
         let pin = if c.pinned { "Unpin" } else { "Pin" };
         if ui.button(pin).clicked() {
@@ -466,6 +467,10 @@ fn menu_button(
             && ui.add_enabled(allow.delete, egui::Button::new(t)).clicked()
         {
             out.push(Action::Delete);
+        }
+        // egui closes a menu only for a mouse click, not for the keyboard or a screen reader.
+        if out.len() > before {
+            ui.close();
         }
     };
     Popup::menu(&b).show(&mut items);
