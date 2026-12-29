@@ -6,4 +6,4 @@
 .env
 /dist/
 
-.claude/skills/agy-new-version/scripts/login.log
+.claude/skills/cli-new-version/scripts/login.log
