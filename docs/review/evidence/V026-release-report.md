@@ -16,6 +16,8 @@ M6d: a routed `codex` runs without its background server ([report](M6d-no-backgr
 
 In the first run T58 (*Delete…* in the shipped window) failed: the card menu was not there after the test's click. It failed in each of 5 more runs on this package, and also once on the v0.2.5 package with its own test, which had passed in the morning. The mouse cursor rested where the test windows open. With the cursor in the corner of the screen T58 passes alone, and its whole group (9 tests) passes. So it is a weakness of the test, which posts its clicks as window messages, and not a change in the program. When you run the package tests, keep the cursor away from the test windows.
 
+Fixed after the release (2026-12-29, test code only): before it clicks the card menu, T58 moves its own window beside the cursor. On the v0.2.6 package it passes with the cursor over the window at two places and in the corner of the screen. V2 and the D40 window test pass with the cursor over their windows and were not changed.
+
 ## Not verified
 
 - A real update by the Store while a window is open.
