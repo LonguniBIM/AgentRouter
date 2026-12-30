@@ -198,7 +198,7 @@ fn t41_enable_prefers_the_desktop_bundle_and_checks_the_matrix() {
 
     // A version the matrix does not list, or lists without a verified read: refused, and
     // nothing else changes.
-    for v in ["0.180.0", "0.170.0"] {
+    for v in ["0.181.0", "0.170.0"] {
         let s2 = mem(r"C:\Tools", true);
         let versions = [(other.as_path(), v)];
         let err = setup::enable(

@@ -1,0 +1,23 @@
+{
+  "binary": "agy.exe",
+  "calls": [
+    "--version",
+    "login --status",
+    "usage --json",
+    "login --status"
+  ],
+  "capturedAt": "2026-12-30T13:30:04Z",
+  "cli": "agy",
+  "cliVersion": "1.6.6",
+  "loginStatusExit": 0,
+  "redactions": {
+    "email": 1
+  },
+  "run": {
+    "kind": "default-login",
+    "removed": "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
+  },
+  "shape": "5h-weekly",
+  "source": "real",
+  "usageExit": 0
+}

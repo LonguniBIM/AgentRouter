@@ -36,6 +36,22 @@
     },
     {
       "cli": "codex",
+      "channel": "desktop",
+      "version": "0.180.0",
+      "read": true,
+      "readVerified": true,
+      "idle": true,
+      "wake": true,
+      "shimWraps": true,
+      "reset": false,
+      "resetReplaySupported": false,
+      "wakeCompletionSignal": { "exitCode": 0, "finalMessagePrefix": "OK" },
+      "wakeModel": "gpt-6.2-sol",
+      "gates": { "read": "V1", "idle": "V3", "wake": "V4", "shimWraps": "V6a/V6b", "reset": "V7 + OD-1" },
+      "evidence": "Classic desktop codex 0.180.0; V1, V3, V4 and V6b PASS 2026-12-30/31: docs/review/evidence/codex-0.180.0-gates.md; V1 fixtures tests/fixtures/protocol/codex/0.180.0"
+    },
+    {
+      "cli": "codex",
       "channel": "npm",
       "version": "0.170.0",
       "read": true,
@@ -114,6 +130,23 @@
       "wakeModel": "gemini-4-neon-low",
       "gates": { "read": "V1", "idle": "V5", "wake": "V5 (Gemini only)", "loginIsolation": "V10" },
       "evidence": "V10, V1 and V5 PASS 2026-12-30: docs/review/evidence/agy-1.6.5-gates.md; V1 fixtures tests/fixtures/protocol/agy/1.6.5"
+    },
+    {
+      "cli": "agy",
+      "channel": "standalone",
+      "version": "1.6.6",
+      "read": true,
+      "readVerified": true,
+      "idle": true,
+      "wake": true,
+      "shimWraps": false,
+      "reset": false,
+      "resetReplaySupported": false,
+      "loginIsolation": "verified",
+      "wakeCompletionSignal": { "exitCode": 0, "finalMessagePrefix": "" },
+      "wakeModel": "gemini-4-neon-low",
+      "gates": { "read": "V1", "idle": "V5", "wake": "V5 (Gemini only)", "loginIsolation": "V10" },
+      "evidence": "V10, V1 and V5 PASS 2026-12-30/31: docs/review/evidence/agy-1.6.6-gates.md; V1 fixtures tests/fixtures/protocol/agy/1.6.6"
     }
   ]
 }

@@ -40,6 +40,8 @@ Plan types (`team`, `plus`, …) are generic enum values and are kept.
 | CLI | Version | Shape | Fixture | Source |
 |---|---|---|---|---|
 | codex (desktop bundle) | 0.179.0 | — | `codex/0.179.0/default-login` | real, default login |
+| codex (MSIX desktop bundle) | 0.180.0-alpha.5.1 | — | `codex/0.180.0-alpha.5.1/managed-login` | real, managed login |
+| codex (desktop bundle) | 0.180.0 | — | `codex/0.180.0/managed-login` | real, managed login |
 | agy | 1.6.2 | 5h-weekly | `agy/1.6.2/5h-weekly/default-login` | real, default login |
 | agy | 1.6.2 | weekly-only | `agy/1.6.2/weekly-only/second-login` | real, second account |
 | agy | 1.6.3 | 5h-weekly | `agy/1.6.3/5h-weekly/default-login` | real, default login, isolation variable removed |
@@ -48,4 +50,6 @@ Plan types (`team`, `plus`, …) are generic enum values and are kept.
 | agy | 1.6.4 | weekly-only | `agy/1.6.4/weekly-only/second-login` | real, test profile, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` |
 | agy | 1.6.5 | 5h-weekly | `agy/1.6.5/5h-weekly/default-login` | real, default login, isolation variable removed |
 | agy | 1.6.5 | weekly-only | `agy/1.6.5/weekly-only/second-login` | real, test profile, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` |
+| agy | 1.6.6 | 5h-weekly | `agy/1.6.6/5h-weekly/default-login` | real, default login, isolation variable removed |
+| agy | 1.6.6 | weekly-only | `agy/1.6.6/weekly-only/second-login` | real, test profile, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true` |
 | agy | 1.6.1 | both | — | version **dropped** from the matrix (Owner decision, 2026-12-23): the binary is no longer installed |

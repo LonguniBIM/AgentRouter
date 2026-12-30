@@ -1,0 +1,59 @@
+{
+  "accountId": "acct-0001",
+  "ordinaryUsageAllowed": true,
+  "rateLimitResetCredits": {
+    "availableCount": 0,
+    "credits": []
+  },
+  "rateLimitUpsell": null,
+  "rateLimits": {
+    "credits": {
+      "balance": null,
+      "hasCredits": true,
+      "unlimited": false
+    },
+    "individualLimit": null,
+    "limitId": "codex",
+    "limitName": null,
+    "normalModelSlug": null,
+    "planType": "team",
+    "primary": {
+      "resetsAt": 1798652046,
+      "usedPercent": 5,
+      "windowDurationMins": 300
+    },
+    "rateLimitReachedType": null,
+    "secondary": {
+      "resetsAt": 1799200559,
+      "usedPercent": 17,
+      "windowDurationMins": 10080
+    },
+    "spendControlReached": false
+  },
+  "rateLimitsByLimitId": {
+    "codex": {
+      "credits": {
+        "balance": null,
+        "hasCredits": true,
+        "unlimited": false
+      },
+      "individualLimit": null,
+      "limitId": "codex",
+      "limitName": null,
+      "normalModelSlug": null,
+      "planType": "team",
+      "primary": {
+        "resetsAt": 1798652046,
+        "usedPercent": 5,
+        "windowDurationMins": 300
+      },
+      "rateLimitReachedType": null,
+      "secondary": {
+        "resetsAt": 1799200559,
+        "usedPercent": 17,
+        "windowDurationMins": 10080
+      },
+      "spendControlReached": false
+    }
+  }
+}
