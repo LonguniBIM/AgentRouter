@@ -20,12 +20,16 @@ A capability is `true` only after its gate passed **on that exact version**. A g
 
 ## The Owner's part
 
-The user is the Owner. Stop and wait for the Owner's yes in chat at each of these points:
+The user is the Owner. Running the **test gates** — including V3, V4, V5 wake requests (with the previous row's `wakeModel`, 1 request per completed/killed run, never retried) and the package E2E suite — is **pre-approved** whenever the Owner asks to verify a new version: do not stop to ask for confirmation on wake requests or test runs.
 
-1. **Sign-in** (agy, V10). The Owner signs in; codes, tokens and passwords never pass through you.
-2. **Each wake request** (V4, V5). Name the account, the model and the number of requests. One yes covers the requests it named, and nothing is retried on it.
-3. **Install** on this computer. The window has to be closed, and activation turns auto-switch and wake off for every account.
-4. **Publish**: push, PR, merge, tag and GitHub release. One yes may cover all five if you listed them.
+Stop and wait for the Owner only at these points:
+
+1. **Manual checks that cannot be automated**:
+   - **Sign-in** (agy, V10): the Owner signs in; codes, tokens and passwords never pass through you.
+   - **Interactive start** (codex, V6b): the Owner opens `codex` once to confirm the chat screen.
+   - **Model change or gate failure**: if the previous `wakeModel` is no longer listed, or if a gate fails.
+2. **Install** on this computer (unless the Owner already approved it in the same request). The window has to be closed, and activation turns auto-switch and wake off for every account.
+3. **Publish**: push, PR, merge, tag and GitHub release (unless the Owner already approved it in the same request). One yes may cover all five if you listed them.
 
 ## Rules for the whole run
 
@@ -52,9 +56,9 @@ Compare with `crates/aq-providers/data/capability-matrix.json` on an up-to-date 
 - **Row in the repository but not in the installed version:** released already → step 5, *Install*; not released → step 5.
 - **Row in both:** there is nothing to verify. Say so and look into what the user actually saw.
 
-Tell the Owner in a few lines: the new versions, the gates that will run, which of them need the Owner, and how many wake requests are planned. Ask whether to include wake.
+Tell the Owner in a few lines: the new versions, the gates that will run (including wake), and which manual steps will need them (V10 sign-in, V6b interactive start), then proceed directly to step 2 without waiting for confirmation.
 
-Done when every installed version is matched to one of the three cases, and the Owner has answered on wake.
+Done when every installed version is matched to one of the three cases.
 
 ## 2. Branch and matrix row
 
@@ -68,7 +72,7 @@ Turn a capability on when its gate needs it to run (the gate files say when) or 
 
 - For `codex`, follow [codex.md](codex.md).
 - For `agy`, follow [agy.md](agy.md).
-- If the Owner included wake, then follow [wake.md](wake.md).
+- Then follow [wake.md](wake.md) automatically (unless the Owner explicitly asked to skip wake).
 
 Write the evidence as you go, in `docs/review/evidence/<cli>-<ver>-gates.md`. The layout to copy is `docs/review/evidence/codex-0.180.0-alpha.5.1-gates.md`: a result table, then one section per gate with the numbers measured. Record failures and what was not tested in the same way as passes.
 
