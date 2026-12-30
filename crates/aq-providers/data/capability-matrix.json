@@ -97,6 +97,23 @@
       "wakeModel": "gemini-4-neon-low",
       "gates": { "read": "V1", "idle": "V5", "wake": "V5 (Gemini only)", "loginIsolation": "V10" },
       "evidence": "V10 PASS (docs/review/evidence/V10-result-agy-1.6.4.md); V1 fixtures tests/fixtures/protocol/agy/1.6.4; idle and wake: V5 PASS (docs/review/evidence/V5-status.md), D60, D61, D62"
+    },
+    {
+      "cli": "agy",
+      "channel": "standalone",
+      "version": "1.6.5",
+      "read": true,
+      "readVerified": true,
+      "idle": true,
+      "wake": true,
+      "shimWraps": false,
+      "reset": false,
+      "resetReplaySupported": false,
+      "loginIsolation": "verified",
+      "wakeCompletionSignal": { "exitCode": 0, "finalMessagePrefix": "" },
+      "wakeModel": "gemini-4-neon-low",
+      "gates": { "read": "V1", "idle": "V5", "wake": "V5 (Gemini only)", "loginIsolation": "V10" },
+      "evidence": "V10, V1 and V5 PASS 2026-12-30: docs/review/evidence/agy-1.6.5-gates.md; V1 fixtures tests/fixtures/protocol/agy/1.6.5"
     }
   ]
 }

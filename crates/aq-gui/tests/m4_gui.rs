@@ -423,6 +423,21 @@ fn a_choice_closes_the_card_menu_for_every_way_to_press() {
     }
 }
 
+/// The menu opens again after a choice and a cancelled dialog, whatever mix of ways was used.
+#[test]
+fn the_card_menu_opens_again_after_a_cancelled_dialog() {
+    for choose in PRESSES {
+        for cancel in PRESSES {
+            let (mut h, _) = fixture(normal(), 1.0);
+            press(&mut h, "Menu for acc2", "mouse");
+            press(&mut h, "Delete…", choose);
+            press(&mut h, "Cancel", cancel);
+            press(&mut h, "Menu for acc2", "mouse");
+            assert!(Popup::is_any_open(&h.ctx), "{choose}, {cancel}: open again");
+        }
+    }
+}
+
 /// The same for the *Accounts…* menu of a narrow window; the choice opens its dialog.
 #[test]
 fn a_choice_closes_the_accounts_menu_for_every_way_to_press() {
