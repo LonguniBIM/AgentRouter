@@ -235,6 +235,10 @@ fn v1_full_codex_v2_schema_bundle_is_committed_with_the_fixtures() {
             "0.180.0-alpha.5.1",
             "68b720a428fddd590266098214a1c7708ffdab8c9ca26e57c4af2e118e03ad57",
         ),
+        (
+            "0.180.0",
+            "68b720a428fddd590266098214a1c7708ffdab8c9ca26e57c4af2e118e03ad57",
+        ),
     ] {
         let p = root()
             .join("codex")

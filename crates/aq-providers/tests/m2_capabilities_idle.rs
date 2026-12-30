@@ -35,12 +35,19 @@ fn m2_capability_matrix_matches_spec_6_3_and_overrides_only_turn_off() {
     assert!(a.supported && a.idle && a.wake && !a.reset, "agy 1.6.4");
     let a = m.lookup(Cli::Agy, "1.6.5");
     assert!(a.supported && a.idle && a.wake && !a.reset, "agy 1.6.5");
+    let a = m.lookup(Cli::Agy, "1.6.6");
+    assert!(a.supported && a.idle && a.wake && !a.reset, "agy 1.6.6");
+    let c = m.lookup(Cli::Codex, "0.180.0");
+    assert!(
+        c.supported && c.read && c.idle && c.wake && c.shim_wraps && !c.reset,
+        "codex 0.180.0"
+    );
     // agy 1.6.1 was dropped from the matrix (V1 FAIL path, Owner decision 2026-12-23): it is an
     // unknown version now, read-only with the banner.
     assert_eq!(m.lookup(Cli::Agy, "1.6.1"), Capabilities::UNKNOWN);
     assert_eq!(m.lookup(Cli::Agy, "9.9.9"), Capabilities::UNKNOWN);
     // A Codex version without its own row is never wrapped (D45).
-    assert!(!m.lookup(Cli::Codex, "0.180.0").shim_wraps);
+    assert!(!m.lookup(Cli::Codex, "0.181.0").shim_wraps);
     assert_eq!(
         m.lookup(Cli::Codex, "1.6.2"),
         Capabilities::UNKNOWN,

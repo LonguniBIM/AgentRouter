@@ -306,7 +306,7 @@ fn t46_unsupported_version_passes_through() {
     };
     assert_eq!(lab.plan_at(&ctx, now(), &NoHooks).why, Why::Target);
     // …and no Codex version without its own row.
-    lab.publish_as(ID1, IDENT1, 60.0, now(), "0.180.0", Some(lab.binary()));
+    lab.publish_as(ID1, IDENT1, 60.0, now(), "0.181.0", Some(lab.binary()));
     assert_eq!(
         contract(&lab.plan_at(&ctx, now(), &NoHooks)),
         PassReason::VersionNotWrapped
