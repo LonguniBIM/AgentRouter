@@ -20,16 +20,13 @@ A capability is `true` only after its gate passed **on that exact version**. A g
 
 ## The Owner's part
 
-The user is the Owner. Running the **test gates** — including V3, V4, V5 wake requests (with the previous row's `wakeModel`, 1 request per completed/killed run, never retried) and the package E2E suite — is **pre-approved** whenever the Owner asks to verify a new version: do not stop to ask for confirmation on wake requests or test runs.
+The user is the Owner. Running the entire pipeline — all **test gates** (including V3, V4, V5 wake requests with the previous row's `wakeModel`, 1 request per completed/killed run, never retried), package E2E, **install** on this computer, and **publish** (push, PR, merge, tag, GitHub release, and `docs/PROGRESS.md` PR) — is **pre-approved** whenever the Owner invokes this skill: do not stop to ask for confirmation.
 
-Stop and wait for the Owner only at these points:
+Stop and wait for the Owner only for manual steps or blockers that cannot be automated:
 
-1. **Manual checks that cannot be automated**:
-   - **Sign-in** (agy, V10): the Owner signs in; codes, tokens and passwords never pass through you.
-   - **Interactive start** (codex, V6b): the Owner opens `codex` once to confirm the chat screen.
-   - **Model change or gate failure**: if the previous `wakeModel` is no longer listed, or if a gate fails.
-2. **Install** on this computer (unless the Owner already approved it in the same request). The window has to be closed, and activation turns auto-switch and wake off for every account.
-3. **Publish**: push, PR, merge, tag and GitHub release (unless the Owner already approved it in the same request). One yes may cover all five if you listed them.
+1. **Sign-in** (agy, V10): the Owner signs in; codes, tokens and passwords never pass through you.
+2. **Interactive start** (codex, V6b): the Owner opens `codex` once to confirm the chat screen.
+3. **Model change or failure**: if the previous `wakeModel` is no longer listed, if a gate fails, or if an install/post-install check fails.
 
 ## Rules for the whole run
 
