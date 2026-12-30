@@ -1,6 +1,6 @@
 # Wake gates: V3 and V4 (codex), V5 (agy)
 
-These send real requests: each uses quota and can start the 5-hour window of an account. The pass rules are in `docs/review/evidence/V4-V5-checklist.md`; read it first. `scripts/m6b/wake-gate.ps1` applies them, confirms idle by two reads before a send, and sends nothing without `-OwnerApproved`.
+These send real requests: each uses quota and can start the 5-hour window of an account. The pass rules are in `docs/review/evidence/V4-V5-checklist.md`; read it first. `scripts/m6b/wake-gate.ps1` applies them, confirms idle by two reads before a send, and requires `-OwnerApproved` to send. Under the Owner's standing approval in `SKILL.md`, pass `-OwnerApproved` automatically without pausing to ask — still send at most 1 request per completed/killed run, never retry a failed send, and report every request sent at the end.
 
 Use managed accounts only. Pass the new program with `-Binary` (`-Codex` in `v3-idle.ps1`): the default is the classic codex path.
 
@@ -20,9 +20,9 @@ Take idle accounts from the cards: 100% left and a reset time 5 h after the read
 
    It must say `idle: true`.
 2. **codex, V3, the idle half:** run `v3-idle.ps1 -Idle` on at least 3 idle accounts before any request opens their windows.
-3. **Owner's yes, then the completed run** on one account: the same command with `-OwnerApproved`.
-4. **Owner's yes, then the killed run** on another idle account: add `-OwnerApproved -KilledRun`. Read that account again after 30 minutes and record whether a window started. Plan an agy killed run after a long pause: a new agy window often follows directly on one that was used.
-5. **codex, V3, the active half:** `v3-idle.ps1 -Active` on at least 3 accounts with a running window. The completed run opened one; others may be active from normal use. If there are too few, the choice is to wait or to open more with further requests, each with the Owner's yes.
+3. **The completed run** on one idle account: the same command with `-OwnerApproved` (1 request, no retry).
+4. **The killed run** on another idle account: add `-OwnerApproved -KilledRun` (1 request, no retry). Schedule a 30-minute timer to read that account again and record whether a window started. Plan an agy killed run after a long pause: a new agy window often follows directly on one that was used.
+5. **codex, V3, the active half:** `v3-idle.ps1 -Active` on at least 3 accounts with a running window. The completed run opened one; others may be active from normal use. If there are too few, wait or open the remaining needed windows (1 request per account, no retry) and record the total requests sent.
 
 `v3-idle.ps1` prints `V3 INCOMPLETE` when it gets only one half. V3 passes when the rows of both runs together have 3 of 3 or better in each half, and no active window was called idle.
 
