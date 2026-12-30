@@ -27,8 +27,10 @@ Write `docs/review/evidence/V<xyz>-release-report.md` with the results, the SHA-
 
 ## Install
 
-1. Note which accounts have auto-switch and wake on, or ask the Owner.
-2. With the Owner's yes and the window closed, tray icon included:
+Pre-approved under `SKILL.md` (do not pause to ask):
+
+1. Note which accounts currently have auto-switch and wake on (e.g. from `state.db` `optin` table) so you can remind the Owner afterwards.
+2. Ensure the window and tray icon are closed, then run:
 
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File dist\ai-quota-<x>\install.ps1
@@ -41,7 +43,7 @@ If a check fails, go back with `%LOCALAPPDATA%\AI-Quota\versions\<previous>\aq.e
 
 ## Publish
 
-With the Owner's yes for push, PR, merge, tag and release:
+Pre-approved under `SKILL.md` once the install and `aq read` verification pass (do not pause to ask):
 
 1. Push the branch and open the PR. The body names the CLI version, the gate results and what was not run.
 2. Merge with a merge commit, and update `main`.
